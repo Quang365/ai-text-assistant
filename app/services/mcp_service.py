@@ -1,5 +1,6 @@
 import sys
 import json
+import os
 from pathlib import Path
 
 from app.services.exceptions import MCPError, MCPConnectionError
@@ -12,6 +13,7 @@ async def count_words(text: str) -> dict:
     server_params = StdioServerParameters(
         command=sys.executable,
         args=[str(SERVER_SCRIPT)],
+        env=os.environ.copy(),
     )
 
     try:
@@ -40,6 +42,7 @@ async def summarize_text(text: str) -> dict:
     server_params = StdioServerParameters(
         command=sys.executable,
         args=[str(SERVER_SCRIPT)],
+        env=os.environ.copy(),
     )
 
     try:
@@ -68,6 +71,7 @@ async def generate_embedding(text: str):
     server_params = StdioServerParameters(
         command=sys.executable,
         args=[str(SERVER_SCRIPT)],
+        env=os.environ.copy(),
     )
 
     try:
