@@ -12,6 +12,8 @@ jobs:
 
     env:
       OPENROUTER_API_KEY: test-key
+      OPENROUTER_MODEL: test-model
+      OPENROUTER_EMBEDDING_MODEL: test-embedding-model
 
     steps:
       - name: Checkout repository
