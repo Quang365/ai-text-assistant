@@ -25,9 +25,14 @@ async def main():
 
             # Call a tool
             result = await session.call_tool(
-                "count_words",
+                "summarize_text",
                 arguments={
-                    "text": "Hello, this is my first MCP tool."
+                    "text": (
+                        "Artificial intelligence is changing many industries. "
+                        "It can automate repetitive tasks, help people analyze data, "
+                        "and support decision-making. However, AI systems still need "
+                        "careful evaluation because they can make mistakes."
+                    ),
                 },
             )
 
