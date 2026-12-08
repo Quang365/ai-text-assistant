@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.api import health
+from app.api import health, tools
 
 app = FastAPI(
     title="AI Text Assistant",
@@ -8,6 +8,7 @@ app = FastAPI(
 )
 
 app.include_router(health.router)
+app.include_router(tools.router)
 
 
 @app.get("/")
