@@ -14,20 +14,27 @@ async def count_words(text: str) -> dict:
         args=[str(SERVER_SCRIPT)],
     )
 
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
+    try:
+        async with stdio_client(server_params) as (read, write):
+            async with ClientSession(read, write) as session:
 
-            await session.initialize()
+                await session.initialize()
 
-            result = await session.call_tool(
-                "count_words",
-                arguments={"text": text},
-            )
+                result = await session.call_tool(
+                    "count_words",
+                    arguments={"text": text},
+                )
 
-            if result.is_error:
-                raise RuntimeError("MCP count tool execution failed")
+                if result.is_error:
+                    raise MCPError("MCP count tool execution failed")
 
-            return result.structured_content
+                return result.structured_content
+    except MCPError:
+        raise
+    except Exception as exc:
+        raise MCPConnectionError(
+            "Could not communicate with MCP Server."
+        ) from exc
 
 async def summarize_text(text: str) -> dict:
     server_params = StdioServerParameters(
@@ -35,20 +42,27 @@ async def summarize_text(text: str) -> dict:
         args=[str(SERVER_SCRIPT)],
     )
 
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
+    try:
+        async with stdio_client(server_params) as (read, write):
+            async with ClientSession(read, write) as session:
 
-            await session.initialize()
+                await session.initialize()
 
-            result = await session.call_tool(
-                "summarize_text",
-                arguments={"text":text},
-            )
+                result = await session.call_tool(
+                    "summarize_text",
+                    arguments={"text":text},
+                )
 
-            if result.is_error:
-                raise RuntimeError("MCP summarize tool execution failed")
+                if result.is_error:
+                    raise MCPError("MCP summarize tool execution failed")
 
-            return result.structured_content
+                return result.structured_content
+    except MCPError:
+        raise
+    except Exception as exc:
+        raise MCPConnectionError(
+            "Could not communicate with MCP Server."
+        ) from exc
 
 async def generate_embedding(text: str):
     server_params = StdioServerParameters(
