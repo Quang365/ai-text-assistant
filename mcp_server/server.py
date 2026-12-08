@@ -13,12 +13,16 @@ load_dotenv(env_path)
 
 api_key = os.getenv("OPENROUTER_API_KEY")
 model = os.getenv("OPENROUTER_MODEL")
+embedding_model = os.getenv("OPENROUTER_EMBEDDING_MODEL")
 
 if not api_key:
     raise RuntimeError("OPENROUTER_API_KEY is missing from .env")
 
 if not model:
     raise RuntimeError("OPENROUTER_MODEL is missing from .env")
+
+if not embedding_model:
+    raise RuntimeError("OPENROUTER_EMBEDDING_MODEL is missing from .env")
 
 client = AsyncOpenAI(
     api_key=api_key,
@@ -63,6 +67,32 @@ async def summarize_text(text: str) -> str:
 
     except Exception:
         raise
+
+@mcp.tool()
+async def generate_embedding(
+    text: str,
+    input_type: str = "query",
+) -> dict:
+    """Generate an embedding vector for the provided text."""
+
+    if input_type not in ["query", "passage"]:
+        raise ValueError("input_type must be 'query' or 'passage'.")
+
+    response = await client.embeddings.create(
+        model=embedding_model,
+        input=text,
+        extra_body={
+            "input_type": input_type,
+        },
+    )
+
+    embedding = response.data[0].embedding
+
+    return {
+        "model": embedding_model,
+        "dimensions": len(embedding),
+        "embedding": embedding,
+    }
 
 if __name__ == "__main__":
     mcp.run(transport="stdio")
