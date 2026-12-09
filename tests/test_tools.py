@@ -23,7 +23,9 @@ def test_count_words(client, monkeypatch):
 
 
 def test_summarize_text(client, monkeypatch):
-    expected = "This is a sample summary."
+    expected = {
+        "result": "This is a sample summary."
+    }
 
     mock_service = AsyncMock(return_value=expected)
     monkeypatch.setattr(
