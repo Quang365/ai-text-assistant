@@ -35,8 +35,13 @@ class SummarizeTextRequest(TextRequest):
 
 @router.post("/summarize")
 async def summarize_text_endpoint(request: SummarizeTextRequest):
-    result = await summarize_text(request.text)
-    return result
+    try:
+        return await summarize_text(request.text)
+    except MCPError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    except MCPConnectionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
 
 class EmbeddingRequest(TextRequest):
     text: str = Field(
