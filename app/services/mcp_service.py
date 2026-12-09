@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 from app.services.exceptions import MCPError, MCPConnectionError
+from datetime import timedelta
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
@@ -18,7 +19,11 @@ async def count_words(text: str) -> dict:
 
     try:
         async with stdio_client(server_params) as (read, write):
-            async with ClientSession(read, write) as session:
+            async with ClientSession(
+                read,
+                write,
+                read_timeout_seconds=timedelta(seconds=120)
+            ) as session:
 
                 await session.initialize()
 
@@ -47,7 +52,11 @@ async def summarize_text(text: str) -> dict:
 
     try:
         async with stdio_client(server_params) as (read, write):
-            async with ClientSession(read, write) as session:
+            async with ClientSession(
+                read,
+                write,
+                read_timeout_seconds=timedelta(seconds=120)
+            ) as session:
 
                 await session.initialize()
 
@@ -76,7 +85,11 @@ async def generate_embedding(text: str):
 
     try:
         async with stdio_client(server_params) as (read, write):
-            async with ClientSession(read, write) as session:
+            async with ClientSession(
+                read,
+                write,
+                read_timeout_seconds=timedelta(seconds=120)
+            ) as session:
                 await session.initialize()
 
                 result = await session.call_tool(
