@@ -1,5 +1,6 @@
 import pytest
 from unittest.mock import AsyncMock
+from app.services.exceptions import MCPError, MCPConnectionError
 
 def test_count_words(client, monkeypatch):
     expected = {"word_count": 5}
@@ -86,3 +87,39 @@ def test_invalid_text(client, endpoint, text):
     )
 
     assert response.status_code == 422
+
+def test_mcp_tool_error(client, monkeypatch):
+    mock_service = AsyncMock(
+        side_effect=MCPError("MCP tool execution failed")
+    )
+
+    monkeypatch.setattr(
+        "app.api.tools.count_words",
+        mock_service
+    )
+
+    response = client.post(
+        "/tools/count-words",
+        json={"text": "Hello AI"}
+    )
+
+    assert response.status_code == 502
+    assert "detail" in response.json()
+
+def test_mcp_connection_error(client, monkeypatch):
+    mock_service = AsyncMock(
+        side_effect=MCPConnectionError("MCP server unavailable")
+    )
+
+    monkeypatch.setattr(
+        "app.api.tools.count_words",
+        mock_service
+    )
+
+    response = client.post(
+        "/tools/count-words",
+        json={"text": "Hello AI"}
+    )
+
+    assert response.status_code == 503
+    assert "detail" in response.json()
