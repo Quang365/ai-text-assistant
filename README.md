@@ -13,7 +13,6 @@ py -3.13 -m venv .venv
 
 ```powershell
 pip install -r requirements.txt
-pip install pytest pytest-asyncio httpx
 ```
 
 ### Configure environment variables
