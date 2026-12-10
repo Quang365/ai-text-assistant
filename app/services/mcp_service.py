@@ -13,7 +13,7 @@ SERVER_SCRIPT = Path(__file__).resolve().parents[2] / "mcp_server" / "server.py"
 async def count_words(text: str) -> dict:
     server_params = StdioServerParameters(
         command=sys.executable,
-        args=[str(SERVER_SCRIPT)],
+        args=["-m", "mcp_server.server"],
         env=os.environ.copy(),
     )
 
@@ -46,7 +46,7 @@ async def count_words(text: str) -> dict:
 async def summarize_text(text: str) -> dict:
     server_params = StdioServerParameters(
         command=sys.executable,
-        args=[str(SERVER_SCRIPT)],
+        args=["-m", "mcp_server.server"],
         env=os.environ.copy(),
     )
 
@@ -79,7 +79,7 @@ async def summarize_text(text: str) -> dict:
 async def generate_embedding(text: str):
     server_params = StdioServerParameters(
         command=sys.executable,
-        args=[str(SERVER_SCRIPT)],
+        args=["-m", "mcp_server.server"],
         env=os.environ.copy(),
     )
 
@@ -120,10 +120,10 @@ async def generate_embedding(text: str):
 @asynccontextmanager
 async def create_mcp_session():
     server_params = StdioServerParameters(
-                    command=sys.executable,
-                    args=[str(SERVER_SCRIPT)],
-                    env=os.environ.copy(),
-                )
+        command=sys.executable,
+        args=["-m", "mcp_server.server"],
+        env=os.environ.copy(),
+    )
 
     async with stdio_client(server_params) as (read, write):
         async with ClientSession(

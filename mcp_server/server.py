@@ -11,7 +11,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
-from tools.weather import fetch_weather
+from mcp_server.tools.weather import fetch_weather
 
 # Load .env from the project root
 env_path = Path(__file__).resolve().parents[1] / ".env"
