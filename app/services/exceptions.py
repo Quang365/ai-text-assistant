@@ -5,3 +5,7 @@ class MCPError(Exception):
 class MCPConnectionError(Exception):
     """Raised when connection to the MCP Server fails."""
     pass
+
+class AgentError(Exception):
+    """Raised when the agent cannot complete a request."""
+    pass

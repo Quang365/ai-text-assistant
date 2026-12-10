@@ -1,16 +1,12 @@
-import asyncio
 import os
-from openai import (
-    AsyncOpenAI,
-    APIStatusError,
-    APIConnectionError,
-    APITimeoutError,
-    AuthenticationError,
-)
 from pathlib import Path
 
+from openai import AsyncOpenAI
 from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
+
+from mcp_server.tools.weather import fetch_weather
+from shared.openrouter import call_with_retry, LLMError
 
 # Load .env from the project root
 env_path = Path(__file__).resolve().parents[1] / ".env"
@@ -53,8 +49,8 @@ def count_words(text: str) -> dict[str, int]:
 @mcp.tool()
 async def summarize_text(text: str) -> str:
     """Summarize the provided text using an LLM."""
-    try:
-        response = await call_with_retry(
+
+    response = await call_with_retry(
         lambda: client.chat.completions.create(
             model=model,
             messages=[
@@ -68,14 +64,15 @@ async def summarize_text(text: str) -> str:
         )
     )
 
-        summary = response.choices[0].message.content
-        if not summary:
-            raise RuntimeError("The model returned an empty summary.")
+    if not response.choices:
+        raise LLMError("The model returned no choices.")
 
-        return summary
+    summary = response.choices[0].message.content
 
-    except Exception:
-        raise
+    if not summary:
+        raise LLMError("The model returned an empty summary.")
+
+    return summary
 
 @mcp.tool()
 async def generate_embedding(
@@ -102,28 +99,15 @@ async def generate_embedding(
         "embedding": embedding,
     }
 
-async def call_with_retry(request_func, max_retries=3):
-    for attempt in range(max_retries):
-        try:
-            return await request_func()
+@mcp.tool()
+async def get_weather(city: str) -> dict:
+    """
+    Get current weather information for a city.
 
-        except (AuthenticationError, APIStatusError) as exc:
-            if isinstance(exc, AuthenticationError):
-                raise RuntimeError("Invalid OpenRouter API key.") from exc
-
-            if exc.status_code not in (429, 500, 502, 503, 504):
-                raise RuntimeError(
-                    f"OpenRouter API error: {exc.status_code}"
-                ) from exc
-
-            if attempt == max_retries - 1:
-                raise RuntimeError("OpenRouter service is unavailable.") from exc
-
-        except (APIConnectionError, APITimeoutError) as exc:
-            if attempt == max_retries - 1:
-                raise RuntimeError("Could not connect to OpenRouter.") from exc
-
-        await asyncio.sleep(2 ** attempt)
+    Args:
+        city: Name of the city.
+    """
+    return await fetch_weather(city)
 
 if __name__ == "__main__":
     mcp.run(transport="stdio")

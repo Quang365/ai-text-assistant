@@ -1,7 +1,8 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from app.api import health, tools
-from app.services.exceptions import MCPError, MCPConnectionError
+from app.api import health, tools, chat
+from app.services.exceptions import MCPError, MCPConnectionError, AgentError
+from shared.openrouter import LLMError
 
 app = FastAPI(
     title="AI Text Assistant",
@@ -27,8 +28,30 @@ async def mcp_connection_error_handler(
         content={"detail": str(exc)}
     )
 
+@app.exception_handler(LLMError)
+async def llm_error_handler(
+    request: Request,
+    exc: LLMError
+):
+    return JSONResponse(
+        status_code=502,
+        content={"detail": str(exc)}
+    )
+
+
+@app.exception_handler(AgentError)
+async def agent_error_handler(
+    request: Request,
+    exc: AgentError
+):
+    return JSONResponse(
+        status_code=500,
+        content={"detail": str(exc)}
+    )
+
 app.include_router(health.router)
 app.include_router(tools.router)
+app.include_router(chat.router)
 
 
 @app.get("/")
