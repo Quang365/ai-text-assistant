@@ -10,7 +10,7 @@ from openai import (
     APIConnectionError,
 )
 
-from mcp_server.server import call_with_retry
+from shared.openrouter import call_with_retry
 
 
 def make_status_error(status_code):
@@ -64,7 +64,7 @@ async def test_call_with_retry_rate_limit():
     )
 
     with patch(
-        "mcp_server.server.asyncio.sleep",
+        "shared.openrouter.asyncio.sleep",
         new_callable=AsyncMock
     ) as mock_sleep:
         result = await call_with_retry(request_func)
@@ -85,7 +85,7 @@ async def test_call_with_retry_max_attempts():
     )
 
     with patch(
-        "mcp_server.server.asyncio.sleep",
+        "shared.openrouter.asyncio.sleep",
         new_callable=AsyncMock
     ) as mock_sleep:
         with pytest.raises(
@@ -108,7 +108,7 @@ async def test_call_with_retry_authentication_error():
     )
 
     with patch(
-        "mcp_server.server.asyncio.sleep",
+        "shared.openrouter.asyncio.sleep",
         new_callable=AsyncMock
     ) as mock_sleep:
         with pytest.raises(
@@ -139,7 +139,7 @@ async def test_call_with_retry_connection_error():
     )
 
     with patch(
-        "mcp_server.server.asyncio.sleep",
+        "shared.openrouter.asyncio.sleep",
         new_callable=AsyncMock
     ) as mock_sleep:
         result = await call_with_retry(request_func)
@@ -163,7 +163,7 @@ async def test_call_with_retry_timeout():
     )
 
     with patch(
-        "mcp_server.server.asyncio.sleep",
+        "shared.openrouter.asyncio.sleep",
         new_callable=AsyncMock
     ) as mock_sleep:
         result = await call_with_retry(request_func)

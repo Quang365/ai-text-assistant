@@ -3,6 +3,7 @@ import os
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 from mcp.types import Tool
+from shared.openrouter import call_with_retry, LLMError
 
 load_dotenv()
 
@@ -17,12 +18,17 @@ MODEL = os.getenv("OPENROUTER_MODEL")
 
 
 async def chat_completion(messages: list, tools: list):
-    response = await client.chat.completions.create(
-        model=MODEL,
-        messages=messages,
-        tools=tools,
-        tool_choice="auto"
+    response = await call_with_retry(
+        lambda: client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            tools=tools,
+            tool_choice="auto"
+        )
     )
+
+    if not response.choices:
+        raise LLMError("The model returned no choices.")
 
     return response.choices[0].message
 
