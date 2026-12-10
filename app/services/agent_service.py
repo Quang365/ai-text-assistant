@@ -64,11 +64,31 @@ async def run_agent(user_message: str) -> str:
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
-                    "content": result.model_dump_json(
-                        exclude_none=True
-                    )
+                    "content": format_tool_result(result)
                 })
 
         raise RuntimeError(
             "Agent exceeded maximum iterations."
         )
+
+def format_tool_result(result) -> str:
+    if result.is_error:
+        return result.model_dump_json(exclude_none=True)
+
+    if result.structured_content is not None:
+        data = result.structured_content
+    else:
+        try:
+            data = json.loads(result.content[0].text)
+        except (IndexError, AttributeError, json.JSONDecodeError):
+            return result.model_dump_json(exclude_none=True)
+
+    if isinstance(data, dict) and isinstance(data.get("embedding"), list):
+        return json.dumps({
+            "status": "success",
+            "model": data.get("model"),
+            "dimensions": len(data["embedding"]),
+            "message": "Embedding generated successfully."
+        })
+
+    return json.dumps(data)
