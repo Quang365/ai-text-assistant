@@ -2,6 +2,7 @@ import sys
 import json
 import os
 from pathlib import Path
+from contextlib import asynccontextmanager
 
 from app.services.exceptions import MCPError, MCPConnectionError
 from mcp import ClientSession, StdioServerParameters
@@ -103,3 +104,37 @@ async def generate_embedding(text: str):
         raise MCPConnectionError(
             "Could not communicate with MCP Server."
         ) from exc
+
+@asynccontextmanager
+async def create_mcp_session():
+    server_params = StdioServerParameters(
+                    command=sys.executable,
+                    args=[str(SERVER_SCRIPT)],
+                    env=os.environ.copy(),
+                )
+
+    async with stdio_client(server_params) as (read, write):
+        async with ClientSession(
+            read,
+            write,
+            read_timeout_seconds=120.0
+        ) as session:
+            await session.initialize()
+
+            yield session
+
+async def list_tools(session: ClientSession):
+    result = await session.list_tools()
+
+    return result.tools
+
+async def call_tool(
+    session: ClientSession,
+    name: str,
+    arguments: dict
+):
+    return await session.call_tool(
+        name,
+        arguments=arguments
+    )
+
