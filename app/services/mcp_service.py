@@ -16,21 +16,38 @@ async def create_mcp_session():
         env=os.environ.copy(),
     )
 
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(
-            read,
-            write,
-            read_timeout_seconds=120.0
-        ) as session:
-            await session.initialize()
+    initialized = False
 
-            yield session
+    try:
+        async with stdio_client(server_params) as (read, write):
+            async with ClientSession(
+                read,
+                write,
+                read_timeout_seconds=120.0
+            ) as session:
+                await session.initialize()
+                initialized = True
+
+                yield session
+
+    except Exception as exc:
+        if not initialized:
+            raise MCPConnectionError(
+                "Could not initialize MCP session."
+            ) from exc
+
+        raise
 
 
 async def list_tools(session: ClientSession):
-    result = await session.list_tools()
+    try:
+        result = await session.list_tools()
+        return result.tools
 
-    return result.tools
+    except Exception as exc:
+        raise MCPConnectionError(
+            "Could not retrieve MCP tools."
+        ) from exc
 
 
 async def call_tool(
@@ -38,10 +55,16 @@ async def call_tool(
     name: str,
     arguments: dict
 ):
-    return await session.call_tool(
-        name,
-        arguments=arguments
-    )
+    try:
+        return await session.call_tool(
+            name,
+            arguments=arguments
+        )
+
+    except Exception as exc:
+        raise MCPConnectionError(
+            f"Could not communicate with MCP tool '{name}'."
+        ) from exc
 
 
 async def execute_tool(name: str, arguments: dict):

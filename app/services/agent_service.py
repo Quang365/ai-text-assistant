@@ -1,8 +1,8 @@
 import json
-import time
 
 from app.services.llm_service import chat_completion, convert_mcp_tools
 from app.services.mcp_service import create_mcp_session, list_tools, call_tool
+from app.services.exceptions import AgentError
 
 
 MAX_ITERATIONS = 5
@@ -10,7 +10,9 @@ MAX_ITERATIONS = 5
 SYSTEM_PROMPT = (
     "You are a helpful text assistant. "
     "Use available tools when appropriate. "
-    "Do not fabricate tool results."
+    "Do not fabricate tool results. "
+    "If a tool fails, try to correct the issue "
+    "when possible, otherwise explain the failure."
 )
 
 
@@ -19,6 +21,10 @@ async def run_agent(user_message: str) -> str:
 
         mcp_tools = await list_tools(session)
         tools = convert_mcp_tools(mcp_tools)
+
+        available_tools = {
+            tool.name for tool in mcp_tools
+        }
 
         messages = [
             {
@@ -40,7 +46,12 @@ async def run_agent(user_message: str) -> str:
             )
 
             if not message.tool_calls:
-                return message.content or ""
+                if not message.content or not message.content.strip():
+                    raise AgentError(
+                        "The agent returned an empty response."
+                    )
+
+                return message.content
 
             messages.append(
                 message.model_dump(exclude_none=True)
@@ -49,31 +60,56 @@ async def run_agent(user_message: str) -> str:
             for tool_call in message.tool_calls:
                 name = tool_call.function.name
 
-                arguments = json.loads(
-                    tool_call.function.arguments
-                )
+                if name not in available_tools:
+                    content = json.dumps({
+                        "error": f"Unknown tool: {name}"
+                    })
 
-                print(f"Calling tool: {name}")
+                else:
+                    try:
+                        arguments = json.loads(
+                            tool_call.function.arguments
+                        )
 
-                result = await call_tool(
-                    session,
-                    name,
-                    arguments
-                )
+                        if not isinstance(arguments, dict):
+                            raise ValueError(
+                                "Arguments must be a JSON object."
+                            )
+
+                    except (ValueError, TypeError):
+                        content = json.dumps({
+                            "error": "Invalid tool arguments."
+                        })
+
+                    else:
+                        print(f"Calling tool: {name}")
+
+                        result = await call_tool(
+                            session,
+                            name,
+                            arguments
+                        )
+
+                        content = format_tool_result(result)
 
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
-                    "content": format_tool_result(result)
+                    "content": content
                 })
 
-        raise RuntimeError(
+        raise AgentError(
             "Agent exceeded maximum iterations."
         )
 
 def format_tool_result(result) -> str:
     if result.is_error:
-        return result.model_dump_json(exclude_none=True)
+        return json.dumps({
+            "status": "error",
+            "message": result.model_dump_json(
+                exclude_none=True
+            )
+        })
 
     if result.structured_content is not None:
         data = result.structured_content
