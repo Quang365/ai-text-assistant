@@ -1,6 +1,4 @@
 import asyncio
-import sys
-import traceback
 import os
 from openai import (
     AsyncOpenAI,
@@ -8,12 +6,10 @@ from openai import (
     APIConnectionError,
     APITimeoutError,
     AuthenticationError,
-    RateLimitError,
 )
 from pathlib import Path
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
 from mcp.server.mcpserver import MCPServer
 
 # Load .env from the project root
@@ -36,6 +32,8 @@ if not embedding_model:
 client = AsyncOpenAI(
     api_key=api_key,
     base_url="https://openrouter.ai/api/v1",
+    timeout=30.0,
+    max_retries=0
 )
 
 # Create MCP Server

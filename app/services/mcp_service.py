@@ -19,7 +19,11 @@ async def count_words(text: str) -> dict:
 
     try:
         async with stdio_client(server_params) as (read, write):
-            async with ClientSession(read, write) as session:
+            async with ClientSession(
+                read,
+                write,
+                read_timeout_seconds=120.0
+            ) as session:
 
                 await session.initialize()
 
@@ -48,7 +52,11 @@ async def summarize_text(text: str) -> dict:
 
     try:
         async with stdio_client(server_params) as (read, write):
-            async with ClientSession(read, write) as session:
+            async with ClientSession(
+                read,
+                write,
+                read_timeout_seconds=120.0
+            ) as session:
 
                 await session.initialize()
 
@@ -77,7 +85,11 @@ async def generate_embedding(text: str):
 
     try:
         async with stdio_client(server_params) as (read, write):
-            async with ClientSession(read, write) as session:
+            async with ClientSession(
+                read,
+                write,
+                read_timeout_seconds=120.0
+            ) as session:
                 await session.initialize()
 
                 result = await session.call_tool(
