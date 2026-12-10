@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from app.api import health, tools
+from app.api import health, tools, chat
 from app.services.exceptions import MCPError, MCPConnectionError
 
 app = FastAPI(
@@ -29,6 +29,7 @@ async def mcp_connection_error_handler(
 
 app.include_router(health.router)
 app.include_router(tools.router)
+app.include_router(chat.router)
 
 
 @app.get("/")
