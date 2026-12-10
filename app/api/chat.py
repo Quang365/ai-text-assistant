@@ -25,7 +25,15 @@ class ChatResponse(BaseModel):
     response: str
 
 
-@router.post("/chat", response_model=ChatResponse)
+@router.post(
+    "/chat",
+    response_model=ChatResponse,
+    responses={
+        500: {"description": "Agent execution failed"},
+        502: {"description": "Upstream service error"},
+        503: {"description": "MCP service unavailable"},
+    }
+)
 async def chat(request: ChatRequest):
     response = await run_agent(request.message)
 
