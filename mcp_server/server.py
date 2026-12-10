@@ -11,6 +11,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
+from tools.weather import fetch_weather
 
 # Load .env from the project root
 env_path = Path(__file__).resolve().parents[1] / ".env"
@@ -101,6 +102,16 @@ async def generate_embedding(
         "dimensions": len(embedding),
         "embedding": embedding,
     }
+
+@mcp.tool()
+async def get_weather(city: str) -> dict:
+    """
+    Get current weather information for a city.
+
+    Args:
+        city: Name of the city.
+    """
+    return await fetch_weather(city)
 
 async def call_with_retry(request_func, max_retries=3):
     for attempt in range(max_retries):
