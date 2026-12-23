@@ -3,7 +3,7 @@ import sys
 import json
 import os
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, AsyncExitStack
 from dotenv import load_dotenv
 
 from mcp import ClientSession, StdioServerParameters
@@ -82,6 +82,20 @@ async def create_http_mcp_session(url: str):
     if body_error is not None:
         raise body_error
 
+@asynccontextmanager
+async def create_multi_mcp_sessions():
+    async with AsyncExitStack() as stack:
+        sessions = {}
+
+        sessions["python"] = await stack.enter_async_context(
+            create_mcp_session()
+        )
+
+        sessions["banking"] = await stack.enter_async_context(
+            create_http_mcp_session(MCP_TOOLBOX_URL)
+        )
+
+        yield sessions
 
 async def list_tools(session: ClientSession):
     try:
