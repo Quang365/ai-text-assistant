@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
-from mcp.types import Tool
+from mcp.types import Tool, CallToolResult
 
 from app.services.exceptions import MCPError, MCPConnectionError
 
@@ -142,6 +142,32 @@ async def route_tool_call(
         name,
         arguments
     )
+
+
+def normalize_tool_result(result: CallToolResult):
+    if result.structured_content is not None:
+        return result.structured_content
+
+    records = []
+
+    for item in result.content:
+        if item.type == "text":
+            try:
+                records.append(json.loads(item.text))
+
+            except json.JSONDecodeError:
+                records.append(item.text)
+
+        else:
+            records.append(
+                item.model_dump(exclude_none=True)
+            )
+
+    if len(records) == 1:
+        return records[0]
+
+    return records
+
 
 async def list_tools(session: ClientSession):
     try:
