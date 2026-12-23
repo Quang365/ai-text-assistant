@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.types import Tool
 
 from app.services.exceptions import MCPError, MCPConnectionError
 
@@ -19,7 +20,6 @@ MCP_TOOLBOX_URL = os.getenv(
     "MCP_TOOLBOX_URL",
     "http://localhost:5000/mcp/banking-tools"
 )
-
 
 @asynccontextmanager
 async def create_mcp_session():
@@ -53,7 +53,6 @@ async def create_mcp_session():
 
     if body_error is not None:
         raise body_error
-
 
 @asynccontextmanager
 async def create_http_mcp_session(url: str):
@@ -97,6 +96,53 @@ async def create_multi_mcp_sessions():
 
         yield sessions
 
+async def discover_tools(
+    sessions: dict[str, ClientSession]
+) -> tuple[list[Tool], dict[str, str]]:
+
+    all_tools = []
+    tool_registry = {}
+
+    for server_name, session in sessions.items():
+        tools = await list_tools(session)
+
+        for tool in tools:
+            if tool.name in tool_registry:
+                raise MCPError(
+                    f"Duplicate MCP tool name: '{tool.name}'."
+                )
+
+            all_tools.append(tool)
+            tool_registry[tool.name] = server_name
+
+    return all_tools, tool_registry
+
+async def route_tool_call(
+    sessions: dict[str, ClientSession],
+    tool_registry: dict[str, str],
+    name: str,
+    arguments: dict
+):
+    server_name = tool_registry.get(name)
+
+    if server_name is None:
+        raise MCPError(
+            f"Unknown MCP tool: '{name}'."
+        )
+
+    session = sessions.get(server_name)
+
+    if session is None:
+        raise MCPConnectionError(
+            f"MCP session '{server_name}' is unavailable."
+        )
+
+    return await call_tool(
+        session,
+        name,
+        arguments
+    )
+
 async def list_tools(session: ClientSession):
     try:
         result = await session.list_tools()
@@ -106,7 +152,6 @@ async def list_tools(session: ClientSession):
         raise MCPConnectionError(
             "Could not retrieve MCP tools."
         ) from exc
-
 
 async def call_tool(
     session: ClientSession,
@@ -124,7 +169,6 @@ async def call_tool(
             f"Could not communicate with MCP tool '{name}'."
         ) from exc
 
-
 async def execute_tool(name: str, arguments: dict):
     async with create_mcp_session() as session:
         result = await call_tool(session, name, arguments)
@@ -136,7 +180,6 @@ async def execute_tool(name: str, arguments: dict):
 
     return result
 
-
 async def count_words(text: str) -> dict:
     result = await execute_tool(
         "count_words",
@@ -145,7 +188,6 @@ async def count_words(text: str) -> dict:
 
     return result.structured_content
 
-
 async def summarize_text(text: str) -> dict:
     result = await execute_tool(
         "summarize_text",
@@ -153,7 +195,6 @@ async def summarize_text(text: str) -> dict:
     )
 
     return result.structured_content
-
 
 async def generate_embedding(text: str) -> dict:
     result = await execute_tool(

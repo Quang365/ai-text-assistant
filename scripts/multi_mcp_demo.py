@@ -1,34 +1,31 @@
 
 import asyncio
+import json
 
 from app.services.mcp_service import (
     create_multi_mcp_sessions,
-    list_tools,
-    call_tool
+    discover_tools,
+    route_tool_call
 )
 
 
 async def main():
     async with create_multi_mcp_sessions() as sessions:
+
         print("MCP sessions initialized successfully.")
 
-        total_tools = 0
+        # Discover tools from all MCP servers
+        tools, tool_registry = await discover_tools(sessions)
 
-        for server_name, session in sessions.items():
-            tools = await list_tools(session)
+        print(f"\nTotal tools: {len(tools)}")
 
-            print(f"\nServer: {server_name}")
+        print("\nTool registry:")
+        print(json.dumps(tool_registry, indent=2))
 
-            for tool in tools:
-                print(f"- {tool.name}")
-
-            total_tools += len(tools)
-
-        print(f"\nTotal tools: {total_tools}")
-
-        # Test Python MCP Server
-        python_result = await call_tool(
-            sessions["python"],
+        # Execute Python tool without specifying server
+        python_result = await route_tool_call(
+            sessions,
+            tool_registry,
             "count_words",
             {"text": "Hello from multiple MCP servers"}
         )
@@ -36,9 +33,10 @@ async def main():
         print("\nPython tool result:")
         print(python_result.model_dump_json(indent=2))
 
-        # Test Google MCP Toolbox
-        banking_result = await call_tool(
-            sessions["banking"],
+        # Execute banking tool without specifying server
+        banking_result = await route_tool_call(
+            sessions,
+            tool_registry,
             "get_customer_financial_summary",
             {"customer_id": 12}
         )
