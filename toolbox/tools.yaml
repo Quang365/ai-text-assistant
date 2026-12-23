@@ -1,0 +1,240 @@
+
+# =========================
+# Database Source
+# =========================
+
+kind: source
+name: banking-db
+type: postgres
+host: postgres
+port: 5432
+database: ${POSTGRES_DB}
+user: ${TOOLBOX_DB_USER}
+password: ${TOOLBOX_DB_PASSWORD}
+
+# =========================
+# Customer Tools
+# =========================
+
+---
+kind: tool
+name: search_customers
+type: postgres-sql
+source: banking-db
+description: >
+  Search for customers by full or partial name.
+  Use this tool to obtain customer IDs before
+  retrieving accounts or loans.
+parameters:
+  - name: customer_name
+    type: string
+    description: Full or partial customer name.
+statement: |
+  SELECT
+      customer_id,
+      full_name,
+      customer_type,
+      registration_date
+  FROM customers
+  WHERE full_name ILIKE '%' || $1 || '%'
+  ORDER BY customer_id
+  LIMIT 20;
+
+---
+kind: tool
+name: get_customer_accounts
+type: postgres-sql
+source: banking-db
+description: >
+  Retrieve all accounts belonging to a customer,
+  including account types, balances in VND,
+  account statuses and managing branches.
+parameters:
+  - name: customer_id
+    type: integer
+    description: Unique customer ID.
+statement: |
+  SELECT
+      a.account_id,
+      at.type_name AS account_type,
+      a.balance,
+      a.status,
+      b.branch_name
+  FROM accounts a
+  JOIN account_types at
+      ON a.account_type_id = at.account_type_id
+  JOIN branches b
+      ON a.branch_id = b.branch_id
+  WHERE a.customer_id = $1
+  ORDER BY a.account_id;
+
+# =========================
+# Transaction Tools
+# =========================
+
+---
+kind: tool
+name: get_account_transactions
+type: postgres-sql
+source: banking-db
+description: >
+  Retrieve the 20 most recent transactions
+  of a bank account, including transaction type,
+  amount in VND, direction and transaction date.
+parameters:
+  - name: account_id
+    type: integer
+    description: Unique bank account ID.
+statement: |
+  SELECT
+      t.transaction_id,
+      tt.type_name AS transaction_type,
+      t.amount,
+      t.direction,
+      t.transaction_date
+  FROM transactions t
+  JOIN transaction_types tt
+      ON t.transaction_type_id = tt.transaction_type_id
+  WHERE t.account_id = $1
+  ORDER BY t.transaction_date DESC,
+           t.transaction_id DESC
+  LIMIT 20;
+
+# =========================
+# Loan Tools
+# =========================
+
+---
+kind: tool
+name: get_customer_loans
+type: postgres-sql
+source: banking-db
+description: >
+  Retrieve loans belonging to a customer,
+  including loan products, principal amounts,
+  outstanding balances, interest rates,
+  statuses and managing branches.
+  Monetary amounts are in VND.
+parameters:
+  - name: customer_id
+    type: integer
+    description: Unique customer ID.
+statement: |
+  SELECT
+      l.loan_id,
+      lp.product_name,
+      l.principal_amount,
+      l.outstanding_balance,
+      l.interest_rate,
+      l.status,
+      b.branch_name
+  FROM loans l
+  JOIN loan_products lp
+      ON l.loan_product_id = lp.loan_product_id
+  JOIN branches b
+      ON l.branch_id = b.branch_id
+  WHERE l.customer_id = $1
+  ORDER BY l.loan_id;
+
+# =========================
+# Branch Tools
+# =========================
+
+---
+kind: tool
+name: get_branch_statistics
+type: postgres-sql
+source: banking-db
+description: >
+  Retrieve account statistics for a branch,
+  including total accounts, distinct account
+  holders, active accounts and total account
+  balance in VND.
+parameters:
+  - name: branch_id
+    type: integer
+    description: Unique branch ID.
+statement: |
+  SELECT
+      b.branch_id,
+      b.branch_name,
+      b.city,
+      COUNT(a.account_id) AS total_accounts,
+      COUNT(DISTINCT a.customer_id)
+          AS total_account_holders,
+      COUNT(a.account_id) FILTER (
+          WHERE a.status = 'ACTIVE'
+      ) AS active_accounts,
+      COALESCE(SUM(a.balance), 0)
+          AS total_balance
+  FROM branches b
+  LEFT JOIN accounts a
+      ON b.branch_id = a.branch_id
+  WHERE b.branch_id = $1
+  GROUP BY
+      b.branch_id,
+      b.branch_name,
+      b.city;
+
+# =========================
+# Financial Summary Tools
+# =========================
+
+---
+kind: tool
+name: get_customer_financial_summary
+type: postgres-sql
+source: banking-db
+description: >
+  Retrieve a customer's financial summary,
+  including total accounts, total account
+  balance, total loans and total outstanding
+  loan balance. Monetary amounts are in VND.
+parameters:
+  - name: customer_id
+    type: integer
+    description: Unique customer ID.
+statement: |
+  SELECT
+      c.customer_id,
+      c.full_name,
+      c.customer_type,
+      (
+          SELECT COUNT(*)
+          FROM accounts a
+          WHERE a.customer_id = c.customer_id
+      ) AS total_accounts,
+      (
+          SELECT COALESCE(SUM(a.balance), 0)
+          FROM accounts a
+          WHERE a.customer_id = c.customer_id
+      ) AS total_account_balance,
+      (
+          SELECT COUNT(*)
+          FROM loans l
+          WHERE l.customer_id = c.customer_id
+      ) AS total_loans,
+      (
+          SELECT COALESCE(
+              SUM(l.outstanding_balance), 0
+          )
+          FROM loans l
+          WHERE l.customer_id = c.customer_id
+      ) AS total_outstanding_balance
+  FROM customers c
+  WHERE c.customer_id = $1;
+
+# =========================
+# Toolset
+# =========================
+
+---
+kind: toolset
+name: banking-tools
+tools:
+  - search_customers
+  - get_customer_accounts
+  - get_account_transactions
+  - get_customer_loans
+  - get_branch_statistics
+  - get_customer_financial_summary
