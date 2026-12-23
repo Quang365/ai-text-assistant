@@ -2,6 +2,7 @@ import json
 import pytest
 
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call
 
 from app.services.agent_service import (
@@ -23,11 +24,14 @@ from shared.openrouter import LLMError
 
 @pytest.fixture
 def mock_agent(monkeypatch):
-    session = MagicMock()
+    sessions = {
+        "python": MagicMock(),
+        "banking": MagicMock()
+    }
 
     @asynccontextmanager
-    async def mock_session():
-        yield session
+    async def mock_sessions():
+        yield sessions
 
     tool = MagicMock()
     tool.name = "count_words"
@@ -40,28 +44,105 @@ def mock_agent(monkeypatch):
         "required": ["text"]
     }
 
-    mock_list_tools = AsyncMock(return_value=[tool])
-    mock_call_tool = AsyncMock()
+    tool_registry = {
+        "count_words": "python"
+    }
+
+    mock_discover_tools = AsyncMock(
+        return_value=([tool], tool_registry)
+    )
+
+    mock_route_tool_call = AsyncMock()
     mock_chat = AsyncMock()
 
     monkeypatch.setattr(
-        "app.services.agent_service.create_mcp_session",
-        mock_session
+        "app.services.agent_service.create_multi_mcp_sessions",
+        mock_sessions
     )
     monkeypatch.setattr(
-        "app.services.agent_service.list_tools",
-        mock_list_tools
+        "app.services.agent_service.discover_tools",
+        mock_discover_tools
     )
     monkeypatch.setattr(
-        "app.services.agent_service.call_tool",
-        mock_call_tool
+        "app.services.agent_service.route_tool_call",
+        mock_route_tool_call
     )
     monkeypatch.setattr(
         "app.services.agent_service.chat_completion",
         mock_chat
     )
 
-    return session, mock_chat, mock_call_tool
+    return sessions, mock_chat, mock_route_tool_call
+
+
+@pytest.fixture
+def mock_multi_agent(monkeypatch):
+    python_session = AsyncMock()
+    banking_session = AsyncMock()
+
+    sessions = {
+        "python": python_session,
+        "banking": banking_session
+    }
+
+    @asynccontextmanager
+    async def mock_sessions():
+        yield sessions
+
+    def make_tool(name, description, parameter, parameter_type):
+        return SimpleNamespace(
+            name=name,
+            description=description,
+            input_schema={
+                "type": "object",
+                "properties": {
+                    parameter: {"type": parameter_type}
+                },
+                "required": [parameter]
+            }
+        )
+
+    python_session.list_tools.return_value = SimpleNamespace(
+        tools=[
+            make_tool(
+                "count_words",
+                "Count words in text",
+                "text",
+                "string"
+            )
+        ]
+    )
+
+    banking_session.list_tools.return_value = SimpleNamespace(
+        tools=[
+            make_tool(
+                "search_customers",
+                "Search customers by name",
+                "customer_name",
+                "string"
+            ),
+            make_tool(
+                "get_customer_accounts",
+                "Get customer bank accounts",
+                "customer_id",
+                "integer"
+            )
+        ]
+    )
+
+    mock_chat = AsyncMock()
+
+    monkeypatch.setattr(
+        "app.services.agent_service.create_multi_mcp_sessions",
+        mock_sessions
+    )
+
+    monkeypatch.setattr(
+        "app.services.agent_service.chat_completion",
+        mock_chat
+    )
+
+    return sessions, mock_chat
 
 
 def make_message(content=None, tool_calls=None):
@@ -99,13 +180,30 @@ def make_tool_result(data, is_error=False):
     return result
 
 
+def make_toolbox_result(records, is_error=False):
+    result = MagicMock()
+
+    result.is_error = is_error
+    result.structured_content = None
+
+    result.content = [
+        SimpleNamespace(
+            type="text",
+            text=json.dumps(record)
+        )
+        for record in records
+    ]
+
+    return result
+
+
 # ==================================================
 # Agent Service tests
 # ==================================================
 
 @pytest.mark.asyncio
 async def test_agent_without_tools(mock_agent):
-    _, mock_chat, mock_call_tool = mock_agent
+    _, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.return_value = make_message(
         content="Hello! How can I help?"
@@ -115,19 +213,19 @@ async def test_agent_without_tools(mock_agent):
 
     assert response == "Hello! How can I help?"
     mock_chat.assert_awaited_once()
-    mock_call_tool.assert_not_awaited()
+    mock_route_tool_call.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_agent_single_tool(mock_agent):
-    session, mock_chat, mock_call_tool = mock_agent
+    sessions, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.side_effect = [
         make_message(tool_calls=[make_tool_call()]),
         make_message(content="The text contains 2 words.")
     ]
 
-    mock_call_tool.return_value = make_tool_result(
+    mock_route_tool_call.return_value = make_tool_result(
         {"word_count": 2}
     )
 
@@ -136,8 +234,9 @@ async def test_agent_single_tool(mock_agent):
     assert response == "The text contains 2 words."
     assert mock_chat.await_count == 2
 
-    mock_call_tool.assert_awaited_once_with(
-        session,
+    mock_route_tool_call.assert_awaited_once_with(
+        sessions,
+        {"count_words": "python"},
         "count_words",
         {"text": "Hello world"}
     )
@@ -153,7 +252,7 @@ async def test_agent_single_tool(mock_agent):
 
 @pytest.mark.asyncio
 async def test_agent_multiple_tools(mock_agent):
-    session, mock_chat, mock_call_tool = mock_agent
+    sessions, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.side_effect = [
         make_message(tool_calls=[
@@ -169,7 +268,7 @@ async def test_agent_multiple_tools(mock_agent):
         make_message(content="The total is 5 words.")
     ]
 
-    mock_call_tool.side_effect = [
+    mock_route_tool_call.side_effect = [
         make_tool_result({"word_count": 2}),
         make_tool_result({"word_count": 3})
     ]
@@ -177,11 +276,25 @@ async def test_agent_multiple_tools(mock_agent):
     response = await run_agent("Count both sentences")
 
     assert response == "The total is 5 words."
-    assert mock_call_tool.await_count == 2
+    assert mock_route_tool_call.await_count == 2
 
-    mock_call_tool.assert_has_awaits([
-        call(session, "count_words", {"text": "Hello world"}),
-        call(session, "count_words", {"text": "I love Python"})
+    tool_registry = {
+        "count_words": "python"
+    }
+
+    mock_route_tool_call.assert_has_awaits([
+        call(
+            sessions,
+            tool_registry,
+            "count_words",
+            {"text": "Hello world"}
+        ),
+        call(
+            sessions,
+            tool_registry,
+            "count_words",
+            {"text": "I love Python"}
+        )
     ])
 
     messages = mock_chat.await_args.args[0]
@@ -192,7 +305,7 @@ async def test_agent_multiple_tools(mock_agent):
 
 @pytest.mark.asyncio
 async def test_agent_unknown_tool(mock_agent):
-    _, mock_chat, mock_call_tool = mock_agent
+    _, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.side_effect = [
         make_message(tool_calls=[
@@ -204,7 +317,7 @@ async def test_agent_unknown_tool(mock_agent):
     response = await run_agent("Use an unknown tool")
 
     assert response == "The tool is unavailable."
-    mock_call_tool.assert_not_awaited()
+    mock_route_tool_call.assert_not_awaited()
 
     messages = mock_chat.await_args.args[0]
 
@@ -220,7 +333,7 @@ async def test_agent_invalid_arguments(
     mock_agent,
     arguments
 ):
-    _, mock_chat, mock_call_tool = mock_agent
+    _, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.side_effect = [
         make_message(tool_calls=[
@@ -232,7 +345,7 @@ async def test_agent_invalid_arguments(
     response = await run_agent("Count words")
 
     assert response == "Invalid arguments."
-    mock_call_tool.assert_not_awaited()
+    mock_route_tool_call.assert_not_awaited()
 
     messages = mock_chat.await_args.args[0]
 
@@ -241,7 +354,7 @@ async def test_agent_invalid_arguments(
 
 @pytest.mark.asyncio
 async def test_agent_tool_failure_recovery(mock_agent):
-    _, mock_chat, mock_call_tool = mock_agent
+    _, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.side_effect = [
         make_message(tool_calls=[make_tool_call()]),
@@ -254,7 +367,7 @@ async def test_agent_tool_failure_recovery(mock_agent):
         make_message(content="The text contains 1 word.")
     ]
 
-    mock_call_tool.side_effect = [
+    mock_route_tool_call.side_effect = [
         make_tool_result(
             {"error": "Tool execution failed"},
             is_error=True
@@ -266,7 +379,7 @@ async def test_agent_tool_failure_recovery(mock_agent):
 
     assert response == "The text contains 1 word."
     assert mock_chat.await_count == 3
-    assert mock_call_tool.await_count == 2
+    assert mock_route_tool_call.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -282,13 +395,13 @@ async def test_agent_empty_response(mock_agent, content):
 
 @pytest.mark.asyncio
 async def test_agent_max_iterations(mock_agent):
-    _, mock_chat, mock_call_tool = mock_agent
+    _, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.return_value = make_message(
         tool_calls=[make_tool_call()]
     )
 
-    mock_call_tool.return_value = make_tool_result(
+    mock_route_tool_call.return_value = make_tool_result(
         {"word_count": 2}
     )
 
@@ -296,7 +409,7 @@ async def test_agent_max_iterations(mock_agent):
         await run_agent("Count words")
 
     assert mock_chat.await_count == MAX_ITERATIONS
-    assert mock_call_tool.await_count == MAX_ITERATIONS
+    assert mock_route_tool_call.await_count == MAX_ITERATIONS
 
 
 def test_embedding_result_optimization():
@@ -382,3 +495,245 @@ def test_chat_error(
 
     assert response.status_code == status_code
     assert response.json() == {"detail": "Test error"}
+
+
+# ==================================================
+# Multi-MCP agent integration tests
+# ==================================================
+
+@pytest.mark.asyncio
+async def test_agent_banking_tool(mock_multi_agent):
+    sessions, mock_chat = mock_multi_agent
+
+    customer = {
+        "customer_id": 12,
+        "full_name": "Customer 12"
+    }
+
+    mock_chat.side_effect = [
+        make_message(
+            tool_calls=[
+                make_tool_call(
+                    name="search_customers",
+                    arguments='{"customer_name": "Customer 12"}'
+                )
+            ]
+        ),
+        make_message(content="Customer 12 has ID 12.")
+    ]
+
+    sessions["banking"].call_tool.return_value = (
+        make_toolbox_result([customer])
+    )
+
+    response = await run_agent("Find Customer 12")
+
+    assert response == "Customer 12 has ID 12."
+
+    sessions["banking"].call_tool.assert_awaited_once_with(
+        "search_customers",
+        arguments={"customer_name": "Customer 12"}
+    )
+
+    sessions["python"].call_tool.assert_not_awaited()
+
+    messages = mock_chat.await_args.args[0]
+
+    assert json.loads(messages[-1]["content"]) == customer
+
+@pytest.mark.asyncio
+async def test_agent_cross_server_tools(mock_multi_agent):
+    sessions, mock_chat = mock_multi_agent
+
+    mock_chat.side_effect = [
+        make_message(
+            tool_calls=[
+                make_tool_call(
+                    name="count_words",
+                    arguments='{"text": "Hello world"}',
+                    call_id="call_1"
+                ),
+                make_tool_call(
+                    name="search_customers",
+                    arguments='{"customer_name": "Customer 12"}',
+                    call_id="call_2"
+                )
+            ]
+        ),
+        make_message(
+            content="The text has 2 words. Customer ID is 12."
+        )
+    ]
+
+    sessions["python"].call_tool.return_value = (
+        make_tool_result({"word_count": 2})
+    )
+
+    sessions["banking"].call_tool.return_value = (
+        make_toolbox_result([
+            {
+                "customer_id": 12,
+                "full_name": "Customer 12"
+            }
+        ])
+    )
+
+    response = await run_agent(
+        "Count the words in Hello world and find Customer 12."
+    )
+
+    assert response == (
+        "The text has 2 words. Customer ID is 12."
+    )
+
+    sessions["python"].call_tool.assert_awaited_once_with(
+        "count_words",
+        arguments={"text": "Hello world"}
+    )
+
+    sessions["banking"].call_tool.assert_awaited_once_with(
+        "search_customers",
+        arguments={"customer_name": "Customer 12"}
+    )
+
+    assert mock_chat.await_count == 2
+
+    messages = mock_chat.await_args.args[0]
+
+    assert messages[-2]["tool_call_id"] == "call_1"
+    assert messages[-1]["tool_call_id"] == "call_2"
+
+    assert json.loads(messages[-2]["content"]) == {
+        "word_count": 2
+    }
+
+    assert json.loads(messages[-1]["content"]) == {
+        "customer_id": 12,
+        "full_name": "Customer 12"
+    }
+
+@pytest.mark.asyncio
+async def test_agent_sequential_tool_calls(mock_multi_agent):
+    sessions, mock_chat = mock_multi_agent
+
+    sessions["banking"].call_tool.side_effect = [
+        make_toolbox_result([
+            {
+                "customer_id": 12,
+                "full_name": "Customer 12"
+            }
+        ]),
+        make_toolbox_result([
+            {
+                "account_id": 100,
+                "balance": 5000000
+            },
+            {
+                "account_id": 101,
+                "balance": 10000000
+            }
+        ])
+    ]
+
+    async def mock_llm_response(messages, tools):
+        if mock_chat.await_count == 1:
+            return make_message(
+                tool_calls=[
+                    make_tool_call(
+                        name="search_customers",
+                        arguments='{"customer_name": "Customer 12"}',
+                        call_id="call_1"
+                    )
+                ]
+            )
+
+        if mock_chat.await_count == 2:
+            customer = json.loads(messages[-1]["content"])
+
+            return make_message(
+                tool_calls=[
+                    make_tool_call(
+                        name="get_customer_accounts",
+                        arguments=json.dumps({
+                            "customer_id": customer["customer_id"]
+                        }),
+                        call_id="call_2"
+                    )
+                ]
+            )
+
+        accounts = json.loads(messages[-1]["content"])
+
+        return make_message(
+            content=f"The customer has {len(accounts)} accounts."
+        )
+
+    mock_chat.side_effect = mock_llm_response
+
+    response = await run_agent(
+        "Find Customer 12 and retrieve their accounts."
+    )
+
+    assert response == "The customer has 2 accounts."
+    assert mock_chat.await_count == 3
+
+    sessions["banking"].call_tool.assert_has_awaits([
+        call(
+            "search_customers",
+            arguments={"customer_name": "Customer 12"}
+        ),
+        call(
+            "get_customer_accounts",
+            arguments={"customer_id": 12}
+        )
+    ])
+
+    assert sessions["banking"].call_tool.await_count == 2
+
+    sessions["python"].call_tool.assert_not_awaited()
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        [
+            {"customer_id": 12},
+            {"customer_id": 121}
+        ],
+        []
+    ]
+)
+def test_format_toolbox_result(records):
+    result = make_toolbox_result(records)
+
+    formatted = format_tool_result(result)
+
+    assert json.loads(formatted) == records
+
+@pytest.mark.asyncio
+async def test_agent_mcp_connection_failure(
+    mock_multi_agent,
+    monkeypatch
+):
+    _, mock_chat = mock_multi_agent
+
+    error = MCPConnectionError(
+        "Toolbox connection failed"
+    )
+
+    session_context = MagicMock()
+
+    session_context.__aenter__ = AsyncMock(
+        side_effect=error
+    )
+
+    monkeypatch.setattr(
+        "app.services.agent_service.create_multi_mcp_sessions",
+        MagicMock(return_value=session_context)
+    )
+
+    with pytest.raises(MCPConnectionError) as exc_info:
+        await run_agent("Hello")
+
+    assert exc_info.value is error
+
+    mock_chat.assert_not_awaited()
