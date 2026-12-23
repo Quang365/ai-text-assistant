@@ -1,30 +1,52 @@
+
 import json
 
-from app.services.llm_service import chat_completion, convert_mcp_tools
-from app.services.mcp_service import create_mcp_session, list_tools, call_tool
+from app.services.llm_service import (
+    chat_completion,
+    convert_mcp_tools
+)
+
+from app.services.mcp_service import (
+    create_multi_mcp_sessions,
+    discover_tools,
+    route_tool_call,
+    normalize_tool_result
+)
+
 from app.services.exceptions import AgentError
 
 
 MAX_ITERATIONS = 5
 
 SYSTEM_PROMPT = (
-    "You are a helpful text assistant. "
+    "You are a helpful AI assistant. "
     "Use available tools when appropriate. "
     "Do not fabricate tool results. "
+    "Use banking tools to retrieve banking information. "
+    "The banking database contains synthetic demonstration data. "
+    "When a customer name is provided, use search_customers "
+    "to identify the customer before retrieving their records. "
+    "When a customer ID is explicitly provided, use it directly. "
+    "If multiple customers match a search, prefer an exact "
+    "name match when available. "
+    "Use the results of previous tool calls as arguments "
+    "for subsequent tool calls when necessary. "
+    "Do not ask for information that can be retrieved "
+    "using available tools. "
+    "Ask for clarification only when necessary. "
     "If a tool fails, try to correct the issue "
     "when possible, otherwise explain the failure."
 )
 
 
 async def run_agent(user_message: str) -> str:
-    async with create_mcp_session() as session:
+    async with create_multi_mcp_sessions() as sessions:
 
-        mcp_tools = await list_tools(session)
+        mcp_tools, tool_registry = await discover_tools(
+            sessions
+        )
+
         tools = convert_mcp_tools(mcp_tools)
-
-        available_tools = {
-            tool.name for tool in mcp_tools
-        }
 
         messages = [
             {
@@ -60,7 +82,7 @@ async def run_agent(user_message: str) -> str:
             for tool_call in message.tool_calls:
                 name = tool_call.function.name
 
-                if name not in available_tools:
+                if name not in tool_registry:
                     content = json.dumps({
                         "error": f"Unknown tool: {name}"
                     })
@@ -82,10 +104,16 @@ async def run_agent(user_message: str) -> str:
                         })
 
                     else:
-                        print(f"Calling tool: {name}")
+                        server_name = tool_registry[name]
 
-                        result = await call_tool(
-                            session,
+                        print(
+                            f"Calling tool: {name} "
+                            f"(server: {server_name})"
+                        )
+
+                        result = await route_tool_call(
+                            sessions,
+                            tool_registry,
                             name,
                             arguments
                         )
@@ -102,24 +130,20 @@ async def run_agent(user_message: str) -> str:
             "Agent exceeded maximum iterations."
         )
 
+
 def format_tool_result(result) -> str:
     if result.is_error:
         return json.dumps({
             "status": "error",
-            "message": result.model_dump_json(
-                exclude_none=True
-            )
-        })
+            "message": normalize_tool_result(result)
+        }, ensure_ascii=False)
 
-    if result.structured_content is not None:
-        data = result.structured_content
-    else:
-        try:
-            data = json.loads(result.content[0].text)
-        except (IndexError, AttributeError, json.JSONDecodeError):
-            return result.model_dump_json(exclude_none=True)
+    data = normalize_tool_result(result)
 
-    if isinstance(data, dict) and isinstance(data.get("embedding"), list):
+    # Avoid sending large embedding vectors to the LLM
+    if isinstance(data, dict) and isinstance(
+        data.get("embedding"), list
+    ):
         return json.dumps({
             "status": "success",
             "model": data.get("model"),
@@ -127,4 +151,7 @@ def format_tool_result(result) -> str:
             "message": "Embedding generated successfully."
         })
 
-    return json.dumps(data)
+    return json.dumps(
+        data,
+        ensure_ascii=False
+    )

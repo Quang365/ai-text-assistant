@@ -23,11 +23,14 @@ from shared.openrouter import LLMError
 
 @pytest.fixture
 def mock_agent(monkeypatch):
-    session = MagicMock()
+    sessions = {
+        "python": MagicMock(),
+        "banking": MagicMock()
+    }
 
     @asynccontextmanager
-    async def mock_session():
-        yield session
+    async def mock_sessions():
+        yield sessions
 
     tool = MagicMock()
     tool.name = "count_words"
@@ -40,28 +43,35 @@ def mock_agent(monkeypatch):
         "required": ["text"]
     }
 
-    mock_list_tools = AsyncMock(return_value=[tool])
-    mock_call_tool = AsyncMock()
+    tool_registry = {
+        "count_words": "python"
+    }
+
+    mock_discover_tools = AsyncMock(
+        return_value=([tool], tool_registry)
+    )
+
+    mock_route_tool_call = AsyncMock()
     mock_chat = AsyncMock()
 
     monkeypatch.setattr(
-        "app.services.agent_service.create_mcp_session",
-        mock_session
+        "app.services.agent_service.create_multi_mcp_sessions",
+        mock_sessions
     )
     monkeypatch.setattr(
-        "app.services.agent_service.list_tools",
-        mock_list_tools
+        "app.services.agent_service.discover_tools",
+        mock_discover_tools
     )
     monkeypatch.setattr(
-        "app.services.agent_service.call_tool",
-        mock_call_tool
+        "app.services.agent_service.route_tool_call",
+        mock_route_tool_call
     )
     monkeypatch.setattr(
         "app.services.agent_service.chat_completion",
         mock_chat
     )
 
-    return session, mock_chat, mock_call_tool
+    return sessions, mock_chat, mock_route_tool_call
 
 
 def make_message(content=None, tool_calls=None):
@@ -105,7 +115,7 @@ def make_tool_result(data, is_error=False):
 
 @pytest.mark.asyncio
 async def test_agent_without_tools(mock_agent):
-    _, mock_chat, mock_call_tool = mock_agent
+    _, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.return_value = make_message(
         content="Hello! How can I help?"
@@ -115,19 +125,19 @@ async def test_agent_without_tools(mock_agent):
 
     assert response == "Hello! How can I help?"
     mock_chat.assert_awaited_once()
-    mock_call_tool.assert_not_awaited()
+    mock_route_tool_call.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_agent_single_tool(mock_agent):
-    session, mock_chat, mock_call_tool = mock_agent
+    sessions, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.side_effect = [
         make_message(tool_calls=[make_tool_call()]),
         make_message(content="The text contains 2 words.")
     ]
 
-    mock_call_tool.return_value = make_tool_result(
+    mock_route_tool_call.return_value = make_tool_result(
         {"word_count": 2}
     )
 
@@ -136,8 +146,9 @@ async def test_agent_single_tool(mock_agent):
     assert response == "The text contains 2 words."
     assert mock_chat.await_count == 2
 
-    mock_call_tool.assert_awaited_once_with(
-        session,
+    mock_route_tool_call.assert_awaited_once_with(
+        sessions,
+        {"count_words": "python"},
         "count_words",
         {"text": "Hello world"}
     )
@@ -153,7 +164,7 @@ async def test_agent_single_tool(mock_agent):
 
 @pytest.mark.asyncio
 async def test_agent_multiple_tools(mock_agent):
-    session, mock_chat, mock_call_tool = mock_agent
+    sessions, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.side_effect = [
         make_message(tool_calls=[
@@ -169,7 +180,7 @@ async def test_agent_multiple_tools(mock_agent):
         make_message(content="The total is 5 words.")
     ]
 
-    mock_call_tool.side_effect = [
+    mock_route_tool_call.side_effect = [
         make_tool_result({"word_count": 2}),
         make_tool_result({"word_count": 3})
     ]
@@ -177,11 +188,25 @@ async def test_agent_multiple_tools(mock_agent):
     response = await run_agent("Count both sentences")
 
     assert response == "The total is 5 words."
-    assert mock_call_tool.await_count == 2
+    assert mock_route_tool_call.await_count == 2
 
-    mock_call_tool.assert_has_awaits([
-        call(session, "count_words", {"text": "Hello world"}),
-        call(session, "count_words", {"text": "I love Python"})
+    tool_registry = {
+        "count_words": "python"
+    }
+
+    mock_route_tool_call.assert_has_awaits([
+        call(
+            sessions,
+            tool_registry,
+            "count_words",
+            {"text": "Hello world"}
+        ),
+        call(
+            sessions,
+            tool_registry,
+            "count_words",
+            {"text": "I love Python"}
+        )
     ])
 
     messages = mock_chat.await_args.args[0]
@@ -192,7 +217,7 @@ async def test_agent_multiple_tools(mock_agent):
 
 @pytest.mark.asyncio
 async def test_agent_unknown_tool(mock_agent):
-    _, mock_chat, mock_call_tool = mock_agent
+    _, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.side_effect = [
         make_message(tool_calls=[
@@ -204,7 +229,7 @@ async def test_agent_unknown_tool(mock_agent):
     response = await run_agent("Use an unknown tool")
 
     assert response == "The tool is unavailable."
-    mock_call_tool.assert_not_awaited()
+    mock_route_tool_call.assert_not_awaited()
 
     messages = mock_chat.await_args.args[0]
 
@@ -220,7 +245,7 @@ async def test_agent_invalid_arguments(
     mock_agent,
     arguments
 ):
-    _, mock_chat, mock_call_tool = mock_agent
+    _, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.side_effect = [
         make_message(tool_calls=[
@@ -232,7 +257,7 @@ async def test_agent_invalid_arguments(
     response = await run_agent("Count words")
 
     assert response == "Invalid arguments."
-    mock_call_tool.assert_not_awaited()
+    mock_route_tool_call.assert_not_awaited()
 
     messages = mock_chat.await_args.args[0]
 
@@ -241,7 +266,7 @@ async def test_agent_invalid_arguments(
 
 @pytest.mark.asyncio
 async def test_agent_tool_failure_recovery(mock_agent):
-    _, mock_chat, mock_call_tool = mock_agent
+    _, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.side_effect = [
         make_message(tool_calls=[make_tool_call()]),
@@ -254,7 +279,7 @@ async def test_agent_tool_failure_recovery(mock_agent):
         make_message(content="The text contains 1 word.")
     ]
 
-    mock_call_tool.side_effect = [
+    mock_route_tool_call.side_effect = [
         make_tool_result(
             {"error": "Tool execution failed"},
             is_error=True
@@ -266,7 +291,7 @@ async def test_agent_tool_failure_recovery(mock_agent):
 
     assert response == "The text contains 1 word."
     assert mock_chat.await_count == 3
-    assert mock_call_tool.await_count == 2
+    assert mock_route_tool_call.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -282,13 +307,13 @@ async def test_agent_empty_response(mock_agent, content):
 
 @pytest.mark.asyncio
 async def test_agent_max_iterations(mock_agent):
-    _, mock_chat, mock_call_tool = mock_agent
+    _, mock_chat, mock_route_tool_call = mock_agent
 
     mock_chat.return_value = make_message(
         tool_calls=[make_tool_call()]
     )
 
-    mock_call_tool.return_value = make_tool_result(
+    mock_route_tool_call.return_value = make_tool_result(
         {"word_count": 2}
     )
 
@@ -296,7 +321,7 @@ async def test_agent_max_iterations(mock_agent):
         await run_agent("Count words")
 
     assert mock_chat.await_count == MAX_ITERATIONS
-    assert mock_call_tool.await_count == MAX_ITERATIONS
+    assert mock_route_tool_call.await_count == MAX_ITERATIONS
 
 
 def test_embedding_result_optimization():
