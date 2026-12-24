@@ -238,3 +238,46 @@ tools:
   - get_customer_loans
   - get_branch_statistics
   - get_customer_financial_summary
+
+---
+
+kind: tool
+name: list_tables
+type: postgres-list-tables
+source: banking-db
+description: |
+  Discover available tables and inspect their schema
+  in the banking database.
+
+  Use simple output to discover table names.
+  Use detailed output to retrieve columns, data types,
+  constraints and relationships for relevant tables.
+
+  Inspect the database schema before generating SQL.
+
+---
+
+kind: tool
+name: execute_sql
+type: postgres-execute-sql
+source: banking-db
+description: |
+  Execute a read-only PostgreSQL query against the
+  synthetic banking database.
+
+  Use this tool after inspecting the relevant database
+  schema.
+
+  Generate SELECT queries only.
+  Never modify database data or database structure.
+  Use explicit column names instead of SELECT *.
+  Limit the number of returned rows when appropriate.
+  Do not invent table names or column names.
+
+---
+
+kind: toolset
+name: text-to-sql-tools
+tools:
+  - list_tables
+  - execute_sql
