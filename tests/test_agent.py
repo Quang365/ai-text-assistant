@@ -542,11 +542,15 @@ def test_chat_success(client, monkeypatch):
     )
 
     assert response.status_code == 200
+
     assert response.json() == {
         "response": "Hello! How can I help?"
     }
 
-    mock_service.assert_awaited_once_with("Hello")
+    mock_service.assert_awaited_once_with(
+        "Hello",
+        mode="default"
+    )
 
 
 @pytest.mark.parametrize("message", ["", "   ", "\t\n"])
@@ -1146,3 +1150,68 @@ async def test_agent_sql_result_metadata(
     assert result["data"] == records
 
     assert "incomplete" in response
+
+@pytest.mark.parametrize(
+    "mode",
+    ["default", "text_to_sql"]
+)
+def test_chat_agent_mode(
+    client,
+    monkeypatch,
+    mode
+):
+    mock_service = AsyncMock(
+        return_value="Agent response"
+    )
+
+    monkeypatch.setattr(
+        "app.api.chat.run_agent",
+        mock_service
+    )
+
+    response = client.post(
+        "/chat",
+        json={
+            "message": "How many customers are there?",
+            "mode": mode
+        }
+    )
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "response": "Agent response"
+    }
+
+    mock_service.assert_awaited_once_with(
+        "How many customers are there?",
+        mode=mode
+    )
+
+@pytest.mark.parametrize(
+    "mode",
+    ["unknown", "", None]
+)
+def test_chat_invalid_mode(
+    client,
+    monkeypatch,
+    mode
+):
+    mock_service = AsyncMock()
+
+    monkeypatch.setattr(
+        "app.api.chat.run_agent",
+        mock_service
+    )
+
+    response = client.post(
+        "/chat",
+        json={
+            "message": "Hello",
+            "mode": mode
+        }
+    )
+
+    assert response.status_code == 422
+
+    mock_service.assert_not_awaited()
