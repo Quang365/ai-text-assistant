@@ -1,6 +1,7 @@
 import json
 import pytest
 
+from copy import deepcopy
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 
@@ -12,6 +13,13 @@ from app.services.schema_service import (
     MCP_TEXT_TO_SQL_URL,
     enrich_schema_catalog,
     load_business_metadata,
+)
+
+from app.services.schema_linking_service import (
+    tokenize,
+    score_schema_item,
+    rank_columns,
+    lexical_schema_linking,
 )
 
 from app.services.exceptions import MCPError
@@ -346,3 +354,316 @@ def test_enrich_schema_missing_metadata(raw_table):
 
     for column in result["accounts"]["columns"]:
         assert column["synonyms"] == []
+
+# ==================================================
+# Lexical Schema Linking fixtures
+# ==================================================
+
+@pytest.fixture
+def lexical_catalog():
+    return {
+        "customers": {
+            "description": "Bank customers",
+            "synonyms": ["customer", "client"],
+            "columns": [
+                {
+                    "name": "customer_id",
+                    "description": "Unique customer identifier",
+                },
+                {
+                    "name": "full_name",
+                    "synonyms": ["customer name"],
+                },
+            ],
+        },
+        "accounts": {
+            "description": "Bank accounts",
+            "synonyms": ["account", "bank account"],
+            "columns": [
+                {
+                    "name": "account_id",
+                    "description": "Unique account identifier",
+                },
+                {
+                    "name": "balance",
+                    "description": "Current available funds",
+                    "synonyms": ["account balance", "deposit balance"],
+                },
+                {
+                    "name": "status",
+                    "synonyms": ["account state"],
+                },
+            ],
+        },
+        "loans": {
+            "description": "Loans issued to customers",
+            "synonyms": ["loan", "credit"],
+            "columns": [
+                {
+                    "name": "loan_id",
+                },
+                {
+                    "name": "outstanding_balance",
+                    "description": "Remaining principal of a loan",
+                    "synonyms": [
+                        "unpaid loan amount",
+                        "outstanding debt",
+                    ],
+                },
+            ],
+        },
+    }
+
+def test_tokenize_text_normalization():
+    result = tokenize("ACCOUNT Balance, Customer!")
+
+    assert result == {
+        "account",
+        "balance",
+        "customer",
+    }
+
+
+def test_tokenize_snake_case():
+    result = tokenize("outstanding_balance")
+
+    assert result == {
+        "outstanding",
+        "balance",
+    }
+
+
+def test_tokenize_stop_words():
+    result = tokenize(
+        "What is the balance of an account?"
+    )
+
+    assert result == {
+        "balance",
+        "account",
+    }
+
+
+@pytest.mark.parametrize("text", ["", "   ", "?!.,"])
+def test_tokenize_empty_text(text):
+    assert tokenize(text) == set()
+
+@pytest.mark.parametrize(
+    "query, name, description, synonyms, expected_score",
+    [
+        ("balance", "balance", None, None, 3),
+        ("deposit", "balance", None, ["deposit"], 2),
+        ("funds", "balance", "Available funds", None, 1),
+        ("weather", "balance", None, None, 0),
+    ],
+)
+def test_score_schema_item(
+    query,
+    name,
+    description,
+    synonyms,
+    expected_score,
+):
+    result = score_schema_item(
+        query_tokens=tokenize(query),
+        name=name,
+        description=description,
+        synonyms=synonyms,
+    )
+
+    assert result["score"] == expected_score
+
+    if expected_score > 0:
+        assert result["matched_tokens"] == [query]
+    else:
+        assert result["matched_tokens"] == []
+
+def test_score_schema_item_weight_priority():
+    result = score_schema_item(
+        query_tokens={"balance"},
+        name="balance",
+        description="Current account balance",
+        synonyms=["deposit balance"],
+    )
+
+    assert result["score"] == 3
+    assert result["matched_tokens"] == ["balance"]
+
+def test_score_schema_item_multiple_tokens():
+    result = score_schema_item(
+        query_tokens=tokenize(
+            "unpaid loan amount"
+        ),
+        name="outstanding_balance",
+        description="Remaining principal of a loan",
+        synonyms=["unpaid loan amount"],
+    )
+
+    assert result["score"] == 6
+
+    assert result["matched_tokens"] == [
+        "amount",
+        "loan",
+        "unpaid",
+    ]
+
+def test_rank_columns_relevance(lexical_catalog):
+    columns = lexical_catalog["accounts"]["columns"]
+
+    results = rank_columns(
+        query_tokens=tokenize("account balance"),
+        columns=columns,
+    )
+
+    assert results[0]["column_name"] == "balance"
+    assert results[0]["score"] == 5
+
+    scores = [item["score"] for item in results]
+
+    assert scores == sorted(scores, reverse=True)
+
+def test_rank_columns_excludes_zero_scores(
+    lexical_catalog,
+):
+    columns = lexical_catalog["accounts"]["columns"]
+
+    results = rank_columns(
+        query_tokens={"balance"},
+        columns=columns,
+    )
+
+    assert len(results) == 1
+    assert results[0]["column_name"] == "balance"
+
+def test_rank_columns_tie_breaking():
+    columns = [
+        {"name": "branch_name"},
+        {"name": "branch_id"},
+    ]
+
+    results = rank_columns(
+        query_tokens={"branch"},
+        columns=columns,
+    )
+
+    assert [item["column_name"] for item in results] == [
+        "branch_id",
+        "branch_name",
+    ]
+
+    assert results[0]["score"] == results[1]["score"]
+
+def test_lexical_schema_linking_table_ranking(
+    lexical_catalog,
+):
+    results = lexical_schema_linking(
+        question="What is the total account balance?",
+        catalog=lexical_catalog,
+    )
+
+    assert results[0]["table_name"] == "accounts"
+
+    assert (
+        results[0]["matched_columns"][0]["column_name"]
+        == "balance"
+    )
+
+    scores = [item["score"] for item in results]
+
+    assert scores == sorted(scores, reverse=True)
+
+def test_lexical_schema_linking_business_synonyms(
+    lexical_catalog,
+):
+    results = lexical_schema_linking(
+        question="Show unpaid loan amount",
+        catalog=lexical_catalog,
+    )
+
+    assert results[0]["table_name"] == "loans"
+
+    assert (
+        results[0]["matched_columns"][0]["column_name"]
+        == "outstanding_balance"
+    )
+
+def test_lexical_schema_linking_top_k(
+    lexical_catalog,
+):
+    results = lexical_schema_linking(
+        question="Show account balance and status",
+        catalog=lexical_catalog,
+        top_k_tables=1,
+        top_k_columns=1,
+    )
+
+    assert len(results) == 1
+    assert results[0]["table_name"] == "accounts"
+
+    assert len(results[0]["matched_columns"]) == 1
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "",
+        "   ",
+        "Hello, how are you?",
+        "What is the weather?",
+        "Please show all",
+    ],
+)
+def test_lexical_schema_linking_no_matches(
+    lexical_catalog,
+    question,
+):
+    results = lexical_schema_linking(
+        question=question,
+        catalog=lexical_catalog,
+    )
+
+    assert results == []
+
+def test_lexical_schema_linking_empty_catalog():
+    results = lexical_schema_linking(
+        question="Show account balance",
+        catalog={},
+    )
+
+    assert results == []
+
+@pytest.mark.parametrize(
+    "top_k_tables, top_k_columns",
+    [
+        (0, 5),
+        (5, 0),
+        (-1, 5),
+        (5, -1),
+    ],
+)
+def test_lexical_schema_linking_invalid_top_k(
+    lexical_catalog,
+    top_k_tables,
+    top_k_columns,
+):
+    with pytest.raises(
+        ValueError,
+        match="Top-k values must be positive",
+    ):
+        lexical_schema_linking(
+            question="Show account balance",
+            catalog=lexical_catalog,
+            top_k_tables=top_k_tables,
+            top_k_columns=top_k_columns,
+        )
+
+def test_lexical_schema_linking_preserves_catalog(
+    lexical_catalog,
+):
+    original_catalog = deepcopy(lexical_catalog)
+
+    lexical_schema_linking(
+        question="Show account balance",
+        catalog=lexical_catalog,
+    )
+
+    assert lexical_catalog == original_catalog
