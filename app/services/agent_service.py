@@ -1,5 +1,6 @@
 
 import json
+from typing import Literal
 
 from app.services.llm_service import (
     chat_completion,
@@ -8,13 +9,24 @@ from app.services.llm_service import (
 
 from app.services.mcp_service import (
     create_multi_mcp_sessions,
+    create_text_to_sql_sessions,
     discover_tools,
     route_tool_call,
-    normalize_tool_result
+    normalize_tool_result,
+)
+
+from app.services.sql_guard import (
+    prepare_sql,
+    SQLValidationError,
+    MAX_RESULT_ROWS,
 )
 
 from app.services.exceptions import AgentError
 
+AgentMode = Literal[
+    "default",
+    "text_to_sql"
+]
 
 MAX_ITERATIONS = 5
 
@@ -38,9 +50,53 @@ SYSTEM_PROMPT = (
     "when possible, otherwise explain the failure."
 )
 
+TEXT_TO_SQL_SYSTEM_PROMPT = (
+    "You are a Text-to-SQL assistant for a synthetic "
+    "PostgreSQL banking database. "
+    "Use available database tools to answer questions. "
+    "Do not fabricate database records or query results. "
+    "Before generating SQL, discover available tables "
+    "and inspect the schemas of relevant tables. "
+    "Use actual table names, column names, data types, "
+    "and foreign key relationships from the schema. "
+    "Generate read-only SELECT queries only. "
+    "Use explicit column names instead of SELECT *. "
+    "Use SQL aggregation when the user asks for totals, "
+    "counts, averages, or other database-wide statistics. "
+    "If a query fails, inspect the error, correct the SQL, "
+    "and retry when appropriate. "
+    "Do not attempt to bypass SQL validation or database "
+    "permissions. "
+    "Answer based only on returned database results. "
+    "Do not claim that a limited result contains every "
+    "matching record. "
+    "All monetary amounts are in VND. "
+    "Ask for clarification if the question is ambiguous."
+    "If a tool result has row_limit_reached set to true, "
+    "explicitly state that the result may be incomplete. "
+    "Report the number of returned rows without treating "
+    "it as the total number of matching database records. "
+)
 
-async def run_agent(user_message: str) -> str:
-    async with create_multi_mcp_sessions() as sessions:
+async def run_agent(
+    user_message: str,
+    mode: AgentMode = "default"
+) -> str:
+
+    if mode == "default":
+        session_context = create_multi_mcp_sessions()
+        system_prompt = SYSTEM_PROMPT
+
+    elif mode == "text_to_sql":
+        session_context = create_text_to_sql_sessions()
+        system_prompt = TEXT_TO_SQL_SYSTEM_PROMPT
+
+    else:
+        raise AgentError(
+            f"Unsupported agent mode: {mode}"
+        )
+
+    async with session_context as sessions:
 
         mcp_tools, tool_registry = await discover_tools(
             sessions
@@ -51,7 +107,7 @@ async def run_agent(user_message: str) -> str:
         messages = [
             {
                 "role": "system",
-                "content": SYSTEM_PROMPT
+                "content": system_prompt
             },
             {
                 "role": "user",
@@ -111,14 +167,60 @@ async def run_agent(user_message: str) -> str:
                             f"(server: {server_name})"
                         )
 
-                        result = await route_tool_call(
-                            sessions,
-                            tool_registry,
-                            name,
-                            arguments
-                        )
+                        try:
+                            if (
+                                mode == "text_to_sql"
+                                and name == "execute_sql"
+                            ):
+                                arguments = {
+                                    **arguments,
+                                    "sql": prepare_sql(
+                                        arguments.get("sql")
+                                    )
+                                }
 
-                        content = format_tool_result(result)
+                                print(f"Validated SQL: {arguments['sql']}")
+
+                            result = await route_tool_call(
+                                sessions,
+                                tool_registry,
+                                name,
+                                arguments
+                            )
+
+                            content = format_tool_result(result)
+
+                            if (
+                                mode == "text_to_sql"
+                                and name == "execute_sql"
+                                and not result.is_error
+                            ):
+                                data = normalize_tool_result(result)
+
+                                if isinstance(data, list):
+                                    row_count = len(data)
+
+                                elif isinstance(data, dict):
+                                    row_count = 1
+
+                                else:
+                                    row_count = None
+
+                                content = json.dumps({
+                                    "data": data,
+                                    "returned_rows": row_count,
+                                    "maximum_rows": MAX_RESULT_ROWS,
+                                    "row_limit_reached": (
+                                        row_count is not None
+                                        and row_count >= MAX_RESULT_ROWS
+                                    )
+                                }, ensure_ascii=False)
+
+                        except SQLValidationError as exc:
+                            content = json.dumps({
+                                "status": "error",
+                                "message": f"SQL validation failed: {exc}"
+                            })
 
                 messages.append({
                     "role": "tool",

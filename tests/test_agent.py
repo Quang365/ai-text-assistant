@@ -2,6 +2,7 @@ import json
 import pytest
 
 from contextlib import asynccontextmanager
+from pglast import parse_sql
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call
 
@@ -15,6 +16,12 @@ from app.services.exceptions import (
     MCPError,
     MCPConnectionError,
 )
+
+from app.services.sql_guard import (
+    MAX_RESULT_ROWS,
+    prepare_sql,
+)
+
 from shared.openrouter import LLMError
 
 
@@ -196,6 +203,94 @@ def make_toolbox_result(records, is_error=False):
 
     return result
 
+@pytest.fixture
+def mock_text_to_sql_agent(monkeypatch):
+    session = MagicMock()
+
+    sessions = {
+        "text_to_sql": session
+    }
+
+    @asynccontextmanager
+    async def mock_sessions():
+        yield sessions
+
+    list_tables_tool = MagicMock()
+    list_tables_tool.name = "list_tables"
+    list_tables_tool.description = "Discover database schema"
+    list_tables_tool.input_schema = {
+        "type": "object",
+        "properties": {
+            "output_format": {
+                "type": "string"
+            },
+            "table_names": {
+                "type": "string"
+            }
+        },
+        "required": []
+    }
+
+    execute_sql_tool = MagicMock()
+    execute_sql_tool.name = "execute_sql"
+    execute_sql_tool.description = "Execute read-only SQL"
+    execute_sql_tool.input_schema = {
+        "type": "object",
+        "properties": {
+            "sql": {
+                "type": "string"
+            }
+        },
+        "required": ["sql"]
+    }
+
+    tool_registry = {
+        "list_tables": "text_to_sql",
+        "execute_sql": "text_to_sql"
+    }
+
+    mock_discover = AsyncMock(
+        return_value=(
+            [list_tables_tool, execute_sql_tool],
+            tool_registry
+        )
+    )
+
+    mock_route = AsyncMock()
+    mock_chat = AsyncMock()
+
+    mock_default_sessions = MagicMock(
+        side_effect=AssertionError(
+            "Default MCP sessions should not be used."
+        )
+    )
+
+    monkeypatch.setattr(
+        "app.services.agent_service.create_text_to_sql_sessions",
+        mock_sessions
+    )
+
+    monkeypatch.setattr(
+        "app.services.agent_service.create_multi_mcp_sessions",
+        mock_default_sessions
+    )
+
+    monkeypatch.setattr(
+        "app.services.agent_service.discover_tools",
+        mock_discover
+    )
+
+    monkeypatch.setattr(
+        "app.services.agent_service.route_tool_call",
+        mock_route
+    )
+
+    monkeypatch.setattr(
+        "app.services.agent_service.chat_completion",
+        mock_chat
+    )
+
+    return sessions, tool_registry, mock_chat, mock_route
 
 # ==================================================
 # Agent Service tests
@@ -737,3 +832,317 @@ async def test_agent_mcp_connection_failure(
     assert exc_info.value is error
 
     mock_chat.assert_not_awaited()
+
+# ==================================================
+# Text-to-SQL Agent tests
+# ==================================================
+
+@pytest.mark.asyncio
+async def test_text_to_sql_mode(mock_text_to_sql_agent):
+    _, _, mock_chat, mock_route = mock_text_to_sql_agent
+
+    mock_chat.return_value = make_message(
+        content="How can I help with the database?"
+    )
+
+    response = await run_agent(
+        "Hello",
+        mode="text_to_sql"
+    )
+
+    assert response == "How can I help with the database?"
+
+    mock_chat.assert_awaited_once()
+    mock_route.assert_not_awaited()
+
+    tools = mock_chat.await_args.args[1]
+
+    tool_names = {
+        tool["function"]["name"]
+        for tool in tools
+    }
+
+    assert tool_names == {
+        "list_tables",
+        "execute_sql"
+    }
+
+@pytest.mark.asyncio
+async def test_agent_sql_validation(mock_text_to_sql_agent):
+    sessions, registry, mock_chat, mock_route = (
+        mock_text_to_sql_agent
+    )
+
+    sql = "SELECT COUNT(*) FROM customers"
+
+    mock_chat.side_effect = [
+        make_message(
+            tool_calls=[
+                make_tool_call(
+                    name="execute_sql",
+                    arguments=json.dumps({
+                        "sql": sql
+                    })
+                )
+            ]
+        ),
+        make_message(
+            content="There are 1000 customers."
+        )
+    ]
+
+    mock_route.return_value = make_tool_result({
+        "count": 1000
+    })
+
+    response = await run_agent(
+        "How many customers are there?",
+        mode="text_to_sql"
+    )
+
+    assert response == "There are 1000 customers."
+
+    mock_route.assert_awaited_once_with(
+        sessions,
+        registry,
+        "execute_sql",
+        {
+            "sql": prepare_sql(sql)
+        }
+    )
+
+    assert mock_chat.await_count == 2
+
+@pytest.mark.asyncio
+async def test_agent_invalid_sql_rejected(
+    mock_text_to_sql_agent
+):
+    _, _, mock_chat, mock_route = mock_text_to_sql_agent
+
+    mock_chat.side_effect = [
+        make_message(
+            tool_calls=[
+                make_tool_call(
+                    name="execute_sql",
+                    arguments=json.dumps({
+                        "sql": "DELETE FROM customers"
+                    })
+                )
+            ]
+        ),
+        make_message(
+            content="Only read-only queries are allowed."
+        )
+    ]
+
+    response = await run_agent(
+        "Delete all customers",
+        mode="text_to_sql"
+    )
+
+    assert response == "Only read-only queries are allowed."
+
+    mock_route.assert_not_awaited()
+
+    messages = mock_chat.await_args.args[0]
+
+    tool_message = json.loads(
+        messages[-1]["content"]
+    )
+
+    assert tool_message["status"] == "error"
+    assert "SQL validation failed" in tool_message["message"]
+
+@pytest.mark.asyncio
+async def test_agent_sql_limit_rewriting(
+    mock_text_to_sql_agent
+):
+    _, _, mock_chat, mock_route = mock_text_to_sql_agent
+
+    mock_chat.side_effect = [
+        make_message(
+            tool_calls=[
+                make_tool_call(
+                    name="execute_sql",
+                    arguments=json.dumps({
+                        "sql": """
+                            SELECT customer_id, full_name
+                            FROM customers
+                            LIMIT 1000
+                        """
+                    })
+                )
+            ]
+        ),
+        make_message(
+            content="Customers retrieved successfully."
+        )
+    ]
+
+    mock_route.return_value = make_tool_result([])
+
+    await run_agent(
+        "List customers",
+        mode="text_to_sql"
+    )
+
+    mock_route.assert_awaited_once()
+
+    arguments = mock_route.await_args.args[3]
+
+    executed_sql = arguments["sql"]
+
+    statement = parse_sql(executed_sql)[0].stmt
+
+    assert (
+        statement.limitCount.val.ival
+        == MAX_RESULT_ROWS
+    )
+
+@pytest.mark.asyncio
+async def test_agent_sql_error_recovery(
+    mock_text_to_sql_agent
+):
+    sessions, registry, mock_chat, mock_route = (
+        mock_text_to_sql_agent
+    )
+
+    corrected_sql = """
+        SELECT COUNT(*) FROM customers
+    """
+
+    mock_chat.side_effect = [
+        make_message(
+            tool_calls=[
+                make_tool_call(
+                    name="execute_sql",
+                    arguments=json.dumps({
+                        "sql": "SELECT pg_sleep(10)"
+                    }),
+                    call_id="call_1"
+                )
+            ]
+        ),
+        make_message(
+            tool_calls=[
+                make_tool_call(
+                    name="execute_sql",
+                    arguments=json.dumps({
+                        "sql": corrected_sql
+                    }),
+                    call_id="call_2"
+                )
+            ]
+        ),
+        make_message(
+            content="There are 1000 customers."
+        )
+    ]
+
+    mock_route.return_value = make_tool_result({
+        "count": 1000
+    })
+
+    response = await run_agent(
+        "How many customers are there?",
+        mode="text_to_sql"
+    )
+
+    assert response == "There are 1000 customers."
+
+    assert mock_chat.await_count == 3
+
+    mock_route.assert_awaited_once_with(
+        sessions,
+        registry,
+        "execute_sql",
+        {
+            "sql": prepare_sql(corrected_sql)
+        }
+    )
+
+    messages = mock_chat.await_args.args[0]
+
+    tool_messages = [
+        message
+        for message in messages
+        if message["role"] == "tool"
+    ]
+
+    assert len(tool_messages) == 2
+
+    first_result = json.loads(
+        tool_messages[0]["content"]
+    )
+
+    assert first_result["status"] == "error"
+    assert "SQL validation failed" in first_result["message"]
+
+    second_result = json.loads(
+        tool_messages[1]["content"]
+    )
+
+    assert second_result["data"]["count"] == 1000
+
+@pytest.mark.asyncio
+async def test_agent_sql_result_metadata(
+    mock_text_to_sql_agent
+):
+    _, _, mock_chat, mock_route = mock_text_to_sql_agent
+
+    mock_chat.side_effect = [
+        make_message(
+            tool_calls=[
+                make_tool_call(
+                    name="execute_sql",
+                    arguments=json.dumps({
+                        "sql": "SELECT customer_id FROM customers"
+                    })
+                )
+            ]
+        ),
+        make_message(
+            content="100 customers returned. "
+                    "The result may be incomplete."
+        )
+    ]
+
+    records = [
+        {"customer_id": i}
+        for i in range(1, MAX_RESULT_ROWS + 1)
+    ]
+
+    mock_result = MagicMock()
+    mock_result.is_error = False
+    mock_result.structured_content = None
+
+    mock_result.content = []
+
+    for record in records:
+        item = MagicMock()
+        item.type = "text"
+        item.text = json.dumps(record)
+
+        mock_result.content.append(item)
+
+    mock_route.return_value = mock_result
+
+    response = await run_agent(
+        "List all customers",
+        mode="text_to_sql"
+    )
+
+    messages = mock_chat.await_args.args[0]
+
+    result = json.loads(
+        messages[-1]["content"]
+    )
+
+    assert result["returned_rows"] == MAX_RESULT_ROWS
+    assert result["maximum_rows"] == MAX_RESULT_ROWS
+    assert result["row_limit_reached"] is True
+
+    assert len(result["data"]) == MAX_RESULT_ROWS
+    assert result["data"] == records
+
+    assert "incomplete" in response

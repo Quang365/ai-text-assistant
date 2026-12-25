@@ -21,6 +21,20 @@ MCP_TOOLBOX_URL = os.getenv(
     "http://localhost:5000/mcp/banking-tools"
 )
 
+MCP_TEXT_TO_SQL_URL = os.getenv(
+    "MCP_TEXT_TO_SQL_URL",
+    "http://localhost:5000/mcp/text-to-sql-tools"
+)
+
+@asynccontextmanager
+async def create_text_to_sql_sessions():
+    async with create_http_mcp_session(
+        MCP_TEXT_TO_SQL_URL
+    ) as session:
+        yield {
+            "text_to_sql": session
+        }
+
 @asynccontextmanager
 async def create_mcp_session():
     server_params = StdioServerParameters(
