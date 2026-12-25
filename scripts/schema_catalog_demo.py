@@ -2,12 +2,12 @@ import asyncio
 import json
 
 from app.services.schema_service import (
-    load_schema_catalog
+    load_enriched_schema_catalog
 )
 
 
 async def main():
-    catalog = await load_schema_catalog()
+    catalog = await load_enriched_schema_catalog()
 
     total_tables = len(catalog)
 
@@ -16,30 +16,42 @@ async def main():
         for table in catalog.values()
     )
 
+    described_tables = sum(
+        bool(table.get("description"))
+        for table in catalog.values()
+    )
+
+    described_columns = sum(
+        bool(column.get("description"))
+        for table in catalog.values()
+        for column in table["columns"]
+    )
+
     total_foreign_keys = sum(
         len(table["foreign_keys"])
         for table in catalog.values()
     )
 
-    print("Schema catalog loaded successfully.")
+    print("Enriched schema catalog loaded successfully.")
 
     print(f"Total tables: {total_tables}")
     print(f"Total columns: {total_columns}")
     print(f"Total foreign keys: {total_foreign_keys}")
 
-    print("\nAvailable tables:")
+    print(
+        f"Tables with descriptions: "
+        f"{described_tables}/{total_tables}"
+    )
 
-    for table_name, table in catalog.items():
-        print(
-            f"- {table_name}: "
-            f"{len(table['columns'])} columns, "
-            f"{len(table['foreign_keys'])} foreign keys"
-        )
+    print(
+        f"Columns with descriptions: "
+        f"{described_columns}/{total_columns}"
+    )
 
-    print("\nExample schema: accounts")
+    print("\nExample enriched schema: loans")
 
     print(json.dumps(
-        catalog["accounts"],
+        catalog["loans"],
         indent=2,
         ensure_ascii=False
     ))

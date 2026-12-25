@@ -1,3 +1,8 @@
+import json
+
+from copy import deepcopy
+from pathlib import Path
+
 from app.services.mcp_service import (
     create_http_mcp_session,
     call_tool,
@@ -7,6 +12,11 @@ from app.services.mcp_service import (
 
 from app.services.exceptions import MCPError
 
+SCHEMA_METADATA_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "metadata"
+    / "banking_schema_metadata.json"
+)
 
 def normalize_column(column: dict) -> dict:
     return {
@@ -117,3 +127,69 @@ async def load_schema_catalog() -> dict:
             )
 
         return catalog
+
+def load_business_metadata() -> dict:
+    with open(
+        SCHEMA_METADATA_PATH,
+        "r",
+        encoding="utf-8"
+    ) as file:
+        return json.load(file)
+
+def enrich_schema_catalog(
+    catalog: dict,
+    metadata: dict
+) -> dict:
+
+    enriched_catalog = deepcopy(catalog)
+
+    for table_name, table in enriched_catalog.items():
+        table_metadata = metadata.get(
+            table_name,
+            {}
+        )
+
+        table["description"] = (
+            table.get("description")
+            or table_metadata.get("description")
+        )
+
+        table["synonyms"] = table_metadata.get(
+            "synonyms",
+            []
+        )
+
+        column_metadata = table_metadata.get(
+            "columns",
+            {}
+        )
+
+        for column in table["columns"]:
+            column_name = column["name"]
+
+            business_column = column_metadata.get(
+                column_name,
+                {}
+            )
+
+            column["description"] = (
+                column.get("description")
+                or business_column.get("description")
+            )
+
+            column["synonyms"] = business_column.get(
+                "synonyms",
+                []
+            )
+
+    return enriched_catalog
+
+async def load_enriched_schema_catalog() -> dict:
+    catalog = await load_schema_catalog()
+
+    metadata = load_business_metadata()
+
+    return enrich_schema_catalog(
+        catalog,
+        metadata
+    )

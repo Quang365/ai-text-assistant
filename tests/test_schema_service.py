@@ -10,6 +10,8 @@ from app.services.schema_service import (
     build_schema_catalog,
     load_schema_catalog,
     MCP_TEXT_TO_SQL_URL,
+    enrich_schema_catalog,
+    load_business_metadata,
 )
 
 from app.services.exceptions import MCPError
@@ -233,3 +235,114 @@ async def test_load_schema_catalog_error(monkeypatch):
         match="Failed to retrieve database schema"
     ):
         await load_schema_catalog()
+
+def test_load_business_metadata():
+    metadata = load_business_metadata()
+
+    assert isinstance(metadata, dict)
+    assert "accounts" in metadata
+    assert "loans" in metadata
+
+    assert "description" in metadata["accounts"]
+    assert "balance" in metadata["accounts"]["columns"]
+
+def test_enrich_schema_catalog(raw_table):
+    catalog = build_schema_catalog([raw_table])
+
+    metadata = {
+        "accounts": {
+            "description": "Bank customer accounts",
+            "synonyms": ["bank account"],
+            "columns": {
+                "balance": {
+                    "description": "Account balance in VND",
+                    "synonyms": ["funds"]
+                }
+            }
+        }
+    }
+
+    result = enrich_schema_catalog(
+        catalog,
+        metadata
+    )
+
+    account = result["accounts"]
+
+    assert account["description"] == (
+        "Bank customer accounts"
+    )
+
+    assert account["synonyms"] == [
+        "bank account"
+    ]
+
+    balance = next(
+        column
+        for column in account["columns"]
+        if column["name"] == "balance"
+    )
+
+    assert balance["description"] == (
+        "Account balance in VND"
+    )
+
+    assert balance["synonyms"] == ["funds"]
+
+    assert account["primary_key"] == (
+        catalog["accounts"]["primary_key"]
+    )
+
+    assert account["foreign_keys"] == (
+        catalog["accounts"]["foreign_keys"]
+    )
+
+def test_enrichment_preserves_original_catalog(raw_table):
+    catalog = build_schema_catalog([raw_table])
+
+    metadata = {
+        "accounts": {
+            "description": "Bank accounts",
+            "columns": {
+                "balance": {
+                    "description": "Account balance"
+                }
+            }
+        }
+    }
+
+    enriched = enrich_schema_catalog(
+        catalog,
+        metadata
+    )
+
+    assert catalog["accounts"]["description"] is None
+
+    original_balance = next(
+        column
+        for column in catalog["accounts"]["columns"]
+        if column["name"] == "balance"
+    )
+
+    assert original_balance["description"] is None
+
+    assert enriched["accounts"]["description"] == (
+        "Bank accounts"
+    )
+
+def test_enrich_schema_missing_metadata(raw_table):
+    catalog = build_schema_catalog([raw_table])
+
+    result = enrich_schema_catalog(
+        catalog,
+        {}
+    )
+
+    assert "accounts" in result
+
+    assert result["accounts"]["description"] is None
+
+    assert result["accounts"]["synonyms"] == []
+
+    for column in result["accounts"]["columns"]:
+        assert column["synonyms"] == []
