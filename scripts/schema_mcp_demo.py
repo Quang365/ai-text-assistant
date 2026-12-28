@@ -50,6 +50,46 @@ async def main():
             ensure_ascii=False,
         ))
 
+        print("\n" + "=" * 60)
+        print("Table Schema Inspection")
+        print("=" * 60)
+
+        table_input = input(
+            "Tables to inspect (comma-separated): "
+        ).strip()
+
+        table_names = [
+            table_name.strip()
+            for table_name in table_input.split(",")
+            if table_name.strip()
+        ]
+
+        if not table_names:
+            print("No tables selected.")
+            return
+
+        schema_result = await call_tool(
+            session,
+            "get_table_schema",
+            {
+                "table_names": table_names,
+            },
+        )
+
+        print(f"\nIs error: {schema_result.is_error}")
+
+        schema_data = normalize_tool_result(
+            schema_result
+        )
+
+        print("\nTable schema:")
+
+        print(json.dumps(
+            schema_data,
+            indent=2,
+            ensure_ascii=False,
+        ))
+
 
 if __name__ == "__main__":
     asyncio.run(main())

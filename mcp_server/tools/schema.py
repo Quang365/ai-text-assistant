@@ -98,3 +98,56 @@ async def search_schema(
         "table_count": len(results),
         "results": results,
     }
+
+async def get_table_schema(
+    table_names: list[str],
+) -> dict:
+    """
+    Retrieve detailed schema metadata for selected
+    banking database tables.
+
+    Use this tool after searching the schema to inspect
+    relevant tables before generating SQL.
+
+    The result includes columns, data types, business
+    descriptions, synonyms, primary keys, foreign keys,
+    and check constraints stored in the schema catalog.
+
+    Args:
+        table_names: Names of the database tables
+            to inspect.
+    """
+
+    if not table_names:
+        raise ValueError("At least one table name is required.")
+
+    normalized_names = list(dict.fromkeys(
+        table_name.strip()
+        for table_name in table_names
+        if table_name.strip()
+    ))
+
+    if not normalized_names:
+        raise ValueError("Table names must not be empty.")
+
+    catalog = await load_enriched_schema_catalog()
+
+    if not catalog:
+        raise RuntimeError("Schema catalog is empty.")
+
+    tables = []
+    unknown_tables = []
+
+    for table_name in normalized_names:
+        if table_name not in catalog:
+            unknown_tables.append(table_name)
+            continue
+
+        tables.append(catalog[table_name])
+
+    return {
+        "requested_tables": normalized_names,
+        "table_count": len(tables),
+        "tables": tables,
+        "unknown_tables": unknown_tables,
+    }
