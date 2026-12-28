@@ -2,7 +2,10 @@ import re
 
 from sklearn.metrics.pairwise import cosine_similarity
 
-from shared.voyage import EMBEDDING_MODEL
+from shared.voyage import (
+    EMBEDDING_MODEL,
+    generate_embeddings,
+)
 
 
 STOP_WORDS = {
@@ -203,4 +206,110 @@ def rank_schema_documents(
             -document["score"],
             document["id"]
         )
+    )
+
+def rank_semantic_tables(
+    ranked_documents: list[dict],
+    top_k_tables: int = 5,
+    top_k_columns: int = 5,
+) -> list[dict]:
+
+    if top_k_tables < 1 or top_k_columns < 1:
+        raise ValueError("Top-k values must be positive.")
+
+    grouped_tables = {}
+
+    for document in ranked_documents:
+        table_name = document["table_name"]
+
+        table = grouped_tables.setdefault(
+            table_name,
+            {
+                "table_name": table_name,
+                "table_score": None,
+                "matched_columns": [],
+            }
+        )
+
+        if document["type"] == "table":
+            table["table_score"] = document["score"]
+
+        elif document["type"] == "column":
+            table["matched_columns"].append({
+                "column_name": document["column_name"],
+                "score": document["score"],
+            })
+
+    results = []
+
+    for table in grouped_tables.values():
+        if table["table_score"] is None:
+            raise ValueError(
+                f"Missing table document: {table['table_name']}"
+            )
+
+        columns = sorted(
+            table["matched_columns"],
+            key=lambda item: (
+                -item["score"],
+                item["column_name"],
+            ),
+        )
+
+        scores = [
+            table["table_score"],
+            *[column["score"] for column in columns],
+        ]
+
+        results.append({
+            "table_name": table["table_name"],
+            "score": max(scores),
+            "table_score": table["table_score"],
+            "matched_columns": columns[:top_k_columns],
+        })
+
+    results.sort(
+        key=lambda item: (
+            -item["score"],
+            item["table_name"],
+        ),
+    )
+
+    return results[:top_k_tables]
+
+async def semantic_schema_linking(
+    question: str,
+    vector_index: dict,
+    top_k_tables: int = 5,
+    top_k_columns: int = 5,
+) -> list[dict]:
+
+    if top_k_tables < 1 or top_k_columns < 1:
+        raise ValueError("Top-k values must be positive.")
+
+    question = question.strip()
+
+    if not question:
+        return []
+
+    if vector_index["model"] != EMBEDDING_MODEL:
+        raise ValueError("Embedding model mismatch.")
+
+    query_embeddings = await generate_embeddings(
+        texts=[question],
+        input_type="query",
+        batch_size=1,
+    )
+
+    query_embedding = query_embeddings[0]
+
+    ranked_documents = rank_schema_documents(
+        query_embedding=query_embedding,
+        vector_index=vector_index,
+    )
+
+    return rank_semantic_tables(
+        ranked_documents=ranked_documents,
+        top_k_tables=top_k_tables,
+        top_k_columns=top_k_columns,
     )

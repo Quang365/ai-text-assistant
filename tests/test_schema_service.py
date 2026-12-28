@@ -1104,3 +1104,218 @@ async def test_schema_vector_index_corrupted_cache(
     )
 
     assert cached_data["index"] == index
+
+@pytest.fixture
+def semantic_vector_index():
+    return {
+        "model": schema_linking.EMBEDDING_MODEL,
+        "dimensions": 2,
+        "document_count": 4,
+        "documents": [
+            {
+                "id": "table:loans",
+                "type": "table",
+                "table_name": "loans",
+                "text": "Loan records",
+                "embedding": [0.8, 0.6],
+            },
+            {
+                "id": "column:loans.outstanding_balance",
+                "type": "column",
+                "table_name": "loans",
+                "column_name": "outstanding_balance",
+                "text": "Remaining loan principal",
+                "embedding": [1.0, 0.0],
+            },
+            {
+                "id": "table:customers",
+                "type": "table",
+                "table_name": "customers",
+                "text": "Customer information",
+                "embedding": [0.0, 1.0],
+            },
+            {
+                "id": "column:customers.full_name",
+                "type": "column",
+                "table_name": "customers",
+                "column_name": "full_name",
+                "text": "Customer name",
+                "embedding": [0.0, 1.0],
+            },
+        ],
+    }
+
+def test_rank_schema_documents(semantic_vector_index):
+    results = schema_linking.rank_schema_documents(
+        query_embedding=[1.0, 0.0],
+        vector_index=semantic_vector_index,
+    )
+
+    assert len(results) == 4
+
+    assert results[0]["id"] == (
+        "column:loans.outstanding_balance"
+    )
+
+    assert results[0]["score"] == pytest.approx(1.0)
+
+    assert results[1]["id"] == "table:loans"
+    assert results[1]["score"] == pytest.approx(0.8)
+
+    assert all(
+        "embedding" not in document
+        for document in results
+    )
+
+def test_rank_schema_documents_dimension_mismatch(
+    semantic_vector_index,
+):
+    with pytest.raises(ValueError, match="dimensions"):
+        schema_linking.rank_schema_documents(
+            query_embedding=[1.0, 0.0, 0.5],
+            vector_index=semantic_vector_index,
+        )
+
+def test_rank_schema_documents_model_mismatch(
+    semantic_vector_index,
+):
+    semantic_vector_index["model"] = "different-model"
+
+    with pytest.raises(ValueError, match="model mismatch"):
+        schema_linking.rank_schema_documents(
+            query_embedding=[1.0, 0.0],
+            vector_index=semantic_vector_index,
+        )
+
+def test_rank_semantic_tables_max_pooling(
+    semantic_vector_index,
+):
+    documents = schema_linking.rank_schema_documents(
+        query_embedding=[1.0, 0.0],
+        vector_index=semantic_vector_index,
+    )
+
+    results = schema_linking.rank_semantic_tables(documents)
+
+    assert len(results) == 2
+    assert results[0]["table_name"] == "loans"
+
+    assert results[0]["score"] == pytest.approx(1.0)
+    assert results[0]["table_score"] == pytest.approx(0.8)
+
+    assert results[0]["matched_columns"][0] == {
+        "column_name": "outstanding_balance",
+        "score": pytest.approx(1.0),
+    }
+
+    assert results[1]["table_name"] == "customers"
+
+def test_rank_semantic_tables_top_k(
+    semantic_vector_index,
+):
+    documents = schema_linking.rank_schema_documents(
+        query_embedding=[1.0, 0.0],
+        vector_index=semantic_vector_index,
+    )
+
+    documents.append({
+        "id": "column:loans.principal_amount",
+        "type": "column",
+        "table_name": "loans",
+        "column_name": "principal_amount",
+        "score": 0.7,
+    })
+
+    results = schema_linking.rank_semantic_tables(
+        documents,
+        top_k_tables=1,
+        top_k_columns=1,
+    )
+
+    assert len(results) == 1
+    assert results[0]["table_name"] == "loans"
+
+    assert len(results[0]["matched_columns"]) == 1
+
+    assert (
+        results[0]["matched_columns"][0]["column_name"]
+        == "outstanding_balance"
+    )
+
+@pytest.mark.parametrize(
+    "top_k_tables, top_k_columns",
+    [
+        (0, 5),
+        (5, 0),
+        (-1, 5),
+        (5, -1),
+    ],
+)
+def test_rank_semantic_tables_invalid_top_k(
+    top_k_tables,
+    top_k_columns,
+):
+    with pytest.raises(ValueError, match="Top-k"):
+        schema_linking.rank_semantic_tables(
+            ranked_documents=[],
+            top_k_tables=top_k_tables,
+            top_k_columns=top_k_columns,
+        )
+
+@pytest.mark.asyncio
+async def test_semantic_schema_linking(
+    monkeypatch,
+    semantic_vector_index,
+):
+    mock_generate = AsyncMock(
+        return_value=[[1.0, 0.0]]
+    )
+
+    monkeypatch.setattr(
+        schema_linking,
+        "generate_embeddings",
+        mock_generate,
+    )
+
+    results = await schema_linking.semantic_schema_linking(
+        question="What is the unpaid loan amount?",
+        vector_index=semantic_vector_index,
+        top_k_tables=2,
+        top_k_columns=2,
+    )
+
+    assert results[0]["table_name"] == "loans"
+
+    assert (
+        results[0]["matched_columns"][0]["column_name"]
+        == "outstanding_balance"
+    )
+
+    mock_generate.assert_awaited_once_with(
+        texts=["What is the unpaid loan amount?"],
+        input_type="query",
+        batch_size=1,
+    )
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", ["", "   ", "\t\n"])
+async def test_semantic_schema_linking_empty_question(
+    monkeypatch,
+    semantic_vector_index,
+    question,
+):
+    mock_generate = AsyncMock()
+
+    monkeypatch.setattr(
+        schema_linking,
+        "generate_embeddings",
+        mock_generate,
+    )
+
+    results = await schema_linking.semantic_schema_linking(
+        question=question,
+        vector_index=semantic_vector_index,
+    )
+
+    assert results == []
+    mock_generate.assert_not_awaited()
