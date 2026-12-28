@@ -110,6 +110,23 @@ async def create_multi_mcp_sessions():
 
         yield sessions
 
+@asynccontextmanager
+async def create_schema_linking_sessions():
+    """
+    Create MCP sessions for the schema-aware
+    Text-to-SQL agent.
+
+    Python MCP provides custom schema tools.
+    Google MCP Toolbox provides SQL execution.
+    """
+
+    async with create_mcp_session() as python_session:
+        async with create_text_to_sql_sessions() as sql_sessions:
+            yield {
+                "python": python_session,
+                **sql_sessions,
+            }
+
 async def discover_tools(
     sessions: dict[str, ClientSession]
 ) -> tuple[list[Tool], dict[str, str]]:

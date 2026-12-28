@@ -22,7 +22,9 @@ class ChatRequest(BaseModel):
             "Agent execution mode. "
             "'default' uses existing MCP tools. "
             "'text_to_sql' generates SQL dynamically "
-            "against the banking database."
+            "against the banking database. "
+            "'schema_linking' uses custom schema discovery "
+            "and join path tools to generate SQL."
         )
     )
 
@@ -37,7 +39,6 @@ class ChatRequest(BaseModel):
             )
 
         return value
-
 
 class ChatResponse(BaseModel):
     response: str

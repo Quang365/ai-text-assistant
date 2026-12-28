@@ -9,8 +9,12 @@ async def main():
 
     parser.add_argument(
         "--mode",
-        choices=["default", "text_to_sql"],
-        default="default"
+        choices=[
+            "default",
+            "text_to_sql",
+            "schema_linking",
+        ],
+        default="default",
     )
 
     args = parser.parse_args()

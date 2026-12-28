@@ -10,6 +10,7 @@ from app.services.llm_service import (
 from app.services.mcp_service import (
     create_multi_mcp_sessions,
     create_text_to_sql_sessions,
+    create_schema_linking_sessions,
     discover_tools,
     route_tool_call,
     normalize_tool_result,
@@ -25,10 +26,19 @@ from app.services.exceptions import AgentError
 
 AgentMode = Literal[
     "default",
-    "text_to_sql"
+    "text_to_sql",
+    "schema_linking",
 ]
 
 MAX_ITERATIONS = 5
+SCHEMA_LINKING_MAX_ITERATIONS = 10
+
+SCHEMA_LINKING_TOOLS = {
+    "search_schema",
+    "get_table_schema",
+    "find_schema_join_paths",
+    "execute_sql",
+}
 
 SYSTEM_PROMPT = (
     "You are a helpful AI assistant. "
@@ -78,6 +88,58 @@ TEXT_TO_SQL_SYSTEM_PROMPT = (
     "it as the total number of matching database records. "
 )
 
+SCHEMA_LINKING_SYSTEM_PROMPT = """
+You are a schema-aware Text-to-SQL agent for a
+synthetic banking database.
+
+Your task is to answer natural language database
+questions using the available tools.
+
+Schema discovery:
+
+- Use search_schema to identify candidate tables
+  and columns relevant to the user's question.
+- Use semantic schema linking by default.
+- Search results are candidates, not confirmed
+  requirements.
+- Select only tables relevant to the question.
+- Use get_table_schema to inspect selected tables,
+  including their columns, data types, constraints,
+  and business descriptions.
+
+Relationship discovery:
+
+- For queries involving multiple tables, use
+  find_schema_join_paths when join relationships
+  or intermediate tables are unclear.
+- A shorter join path is not necessarily the
+  correct business relationship.
+- Inspect any additional bridge tables when needed.
+- Do not join unrelated tables merely because they
+  appeared in the schema search results.
+
+SQL generation:
+
+- Generate read-only PostgreSQL SELECT queries.
+- Use only verified table and column names.
+- Respect data types and check constraints.
+- Use explicit column names instead of SELECT *.
+- Apply aggregation, filtering, and joins according
+  to the user's question.
+- Avoid duplicate counting caused by unnecessary joins.
+- Banking monetary amounts are expressed in VND.
+
+Execution:
+
+- Execute SQL using execute_sql.
+- If execution fails, inspect the error and correct
+  the query when possible.
+- Ask for clarification when the business meaning
+  of the question is ambiguous.
+- Never fabricate database results.
+- Base the final answer on actual query results.
+"""
+
 async def run_agent(
     user_message: str,
     mode: AgentMode = "default"
@@ -91,6 +153,10 @@ async def run_agent(
         session_context = create_text_to_sql_sessions()
         system_prompt = TEXT_TO_SQL_SYSTEM_PROMPT
 
+    elif mode == "schema_linking":
+        session_context = create_schema_linking_sessions()
+        system_prompt = SCHEMA_LINKING_SYSTEM_PROMPT
+
     else:
         raise AgentError(
             f"Unsupported agent mode: {mode}"
@@ -101,6 +167,34 @@ async def run_agent(
         mcp_tools, tool_registry = await discover_tools(
             sessions
         )
+
+        if mode == "schema_linking":
+            mcp_tools = [
+                tool
+                for tool in mcp_tools
+                if tool.name in SCHEMA_LINKING_TOOLS
+            ]
+
+            tool_registry = {
+                name: server
+                for name, server in tool_registry.items()
+                if name in SCHEMA_LINKING_TOOLS
+            }
+
+            discovered_names = {
+                tool.name
+                for tool in mcp_tools
+            }
+
+            missing_tools = (
+                SCHEMA_LINKING_TOOLS - discovered_names
+            )
+
+            if missing_tools:
+                raise AgentError(
+                    f"Required schema tools unavailable: "
+                    f"{', '.join(sorted(missing_tools))}"
+                )
 
         tools = convert_mcp_tools(mcp_tools)
 
@@ -115,7 +209,13 @@ async def run_agent(
             }
         ]
 
-        for i in range(MAX_ITERATIONS):
+        max_iterations = (
+            SCHEMA_LINKING_MAX_ITERATIONS
+            if mode == "schema_linking"
+            else MAX_ITERATIONS
+        )
+
+        for i in range(max_iterations):
             print(f"Iteration {i + 1}")
 
             message = await chat_completion(
@@ -169,9 +269,9 @@ async def run_agent(
 
                         try:
                             if (
-                                mode == "text_to_sql"
-                                and name == "execute_sql"
-                            ):
+                                    mode in ("text_to_sql", "schema_linking")
+                                    and name == "execute_sql"
+                                ):
                                 arguments = {
                                     **arguments,
                                     "sql": prepare_sql(
