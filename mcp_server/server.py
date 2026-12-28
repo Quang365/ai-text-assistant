@@ -8,6 +8,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp_server.tools.schema import (
     search_schema,
     get_table_schema,
+    find_schema_join_paths,
 )
 from mcp_server.tools.weather import fetch_weather
 from shared.openrouter import call_with_retry, LLMError
@@ -129,6 +130,7 @@ async def get_weather(city: str) -> dict:
 # Register schema linking tools
 mcp.tool()(search_schema)
 mcp.tool()(get_table_schema)
+mcp.tool()(find_schema_join_paths)
 
 if __name__ == "__main__":
     mcp.run(transport="stdio")

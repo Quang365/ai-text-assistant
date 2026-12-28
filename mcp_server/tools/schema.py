@@ -15,6 +15,13 @@ from app.services.schema_linking_service import (
     hybrid_schema_linking,
 )
 
+from app.services.schema_graph_service import (
+    build_schema_graph,
+    find_join_paths,
+    DEFAULT_MAX_HOPS,
+    DEFAULT_MAX_PATHS,
+)
+
 async def search_schema(
     question: str,
     method: Literal[
@@ -150,4 +157,77 @@ async def get_table_schema(
         "table_count": len(tables),
         "tables": tables,
         "unknown_tables": unknown_tables,
+    }
+
+async def find_schema_join_paths(
+    source_table: str,
+    target_table: str,
+    max_hops: int = DEFAULT_MAX_HOPS,
+    max_paths: int = DEFAULT_MAX_PATHS,
+) -> dict:
+    """
+    Discover foreign key join paths between two
+    banking database tables.
+
+    Use this tool when generating SQL that requires
+    multiple tables, especially when intermediate
+    tables or join relationships are unclear.
+
+    The tool returns candidate paths, bridge tables,
+    and foreign key relationships.
+
+    A shorter path is not necessarily the correct
+    path for the business question.
+
+    Args:
+        source_table: Starting table name.
+        target_table: Destination table name.
+        max_hops: Maximum number of relationships
+            in a path.
+        max_paths: Maximum candidate paths to return.
+    """
+
+    source_table = source_table.strip()
+    target_table = target_table.strip()
+
+    if not source_table or not target_table:
+        raise ValueError("Table names must not be empty.")
+
+    if source_table == target_table:
+        raise ValueError(
+            "Source and target tables must be different."
+        )
+
+    if not 1 <= max_hops <= DEFAULT_MAX_HOPS:
+        raise ValueError(
+            f"max_hops must be between 1 and "
+            f"{DEFAULT_MAX_HOPS}."
+        )
+
+    if not 1 <= max_paths <= DEFAULT_MAX_PATHS:
+        raise ValueError(
+            f"max_paths must be between 1 and "
+            f"{DEFAULT_MAX_PATHS}."
+        )
+
+    catalog = await load_enriched_schema_catalog()
+
+    if not catalog:
+        raise RuntimeError("Schema catalog is empty.")
+
+    graph = build_schema_graph(catalog)
+
+    paths = find_join_paths(
+        graph=graph,
+        source_table=source_table,
+        target_table=target_table,
+        max_hops=max_hops,
+        max_paths=max_paths,
+    )
+
+    return {
+        "source_table": source_table,
+        "target_table": target_table,
+        "path_count": len(paths),
+        "paths": paths,
     }
