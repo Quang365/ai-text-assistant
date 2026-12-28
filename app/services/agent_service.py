@@ -138,12 +138,32 @@ Execution:
   of the question is ambiguous.
 - Never fabricate database results.
 - Base the final answer on actual query results.
+- If row_limit_reached is true, explicitly state
+  that the returned result may be incomplete.
+- Do not treat the number of returned rows as the
+  total number of matching database records.
 """
 
 async def run_agent(
     user_message: str,
-    mode: AgentMode = "default"
+    mode: AgentMode = "default",
+    *,
+    trace: dict | None = None,
+    iteration_limit: int | None = None,
 ) -> str:
+
+    if iteration_limit is not None and iteration_limit < 1:
+        raise ValueError(
+            "Iteration limit must be positive."
+        )
+
+    if trace is not None:
+        trace.update({
+            "mode": mode,
+            "iterations": 0,
+            "tool_calls": [],
+            "sql_executions": [],
+        })
 
     if mode == "default":
         session_context = create_multi_mcp_sessions()
@@ -215,8 +235,14 @@ async def run_agent(
             else MAX_ITERATIONS
         )
 
+        if iteration_limit is not None:
+            max_iterations = iteration_limit
+
         for i in range(max_iterations):
             print(f"Iteration {i + 1}")
+
+            if trace is not None:
+                trace["iterations"] = i + 1
 
             message = await chat_completion(
                 messages,
@@ -237,6 +263,13 @@ async def run_agent(
 
             for tool_call in message.tool_calls:
                 name = tool_call.function.name
+
+                if trace is not None:
+                    trace["tool_calls"].append({
+                        "iteration": i + 1,
+                        "name": name,
+                        "server": tool_registry.get(name),
+                    })
 
                 if name not in tool_registry:
                     content = json.dumps({
@@ -267,6 +300,25 @@ async def run_agent(
                             f"(server: {server_name})"
                         )
 
+                        sql_execution = None
+
+                        if (
+                            trace is not None
+                            and mode in ("text_to_sql", "schema_linking")
+                            and name == "execute_sql"
+                        ):
+                            sql_execution = {
+                                "original_sql": arguments.get("sql"),
+                                "validated_sql": None,
+                                "is_error": True,
+                                "result": None,
+                                "error": None,
+                            }
+
+                            trace["sql_executions"].append(
+                                sql_execution
+                            )
+
                         try:
                             if (
                                     mode in ("text_to_sql", "schema_linking")
@@ -281,6 +333,9 @@ async def run_agent(
 
                                 print(f"Validated SQL: {arguments['sql']}")
 
+                                if sql_execution is not None:
+                                    sql_execution["validated_sql"] = arguments["sql"]
+
                             result = await route_tool_call(
                                 sessions,
                                 tool_registry,
@@ -288,10 +343,20 @@ async def run_agent(
                                 arguments
                             )
 
+                            if sql_execution is not None:
+                                data = normalize_tool_result(result)
+
+                                sql_execution["is_error"] = result.is_error
+
+                                if result.is_error:
+                                    sql_execution["error"] = data
+                                else:
+                                    sql_execution["result"] = data
+
                             content = format_tool_result(result)
 
                             if (
-                                mode == "text_to_sql"
+                                mode in ("text_to_sql", "schema_linking")
                                 and name == "execute_sql"
                                 and not result.is_error
                             ):
@@ -317,6 +382,9 @@ async def run_agent(
                                 }, ensure_ascii=False)
 
                         except SQLValidationError as exc:
+                            if sql_execution is not None:
+                                sql_execution["error"] = str(exc)
+
                             content = json.dumps({
                                 "status": "error",
                                 "message": f"SQL validation failed: {exc}"
