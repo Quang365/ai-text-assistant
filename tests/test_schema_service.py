@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+from app.services import schema_index_service as schema_index
 from app.services import schema_linking_service as schema_linking
 from shared import voyage as voyage_service
 
@@ -19,14 +20,23 @@ from app.services.schema_service import (
     load_business_metadata,
 )
 
+from app.services.schema_index_service import (
+    build_table_document,
+    build_column_document,
+    build_schema_documents,
+    build_schema_vector_index,
+    generate_schema_fingerprint,
+    load_cached_schema_index,
+    save_schema_index_cache,
+    load_or_build_schema_vector_index,
+)
+
 from app.services.schema_linking_service import (
     tokenize,
     score_schema_item,
     rank_columns,
     lexical_schema_linking,
-    build_table_document,
-    build_column_document,
-    build_schema_documents,
+    rank_schema_documents,
 )
 
 from app.services.exceptions import MCPError
@@ -921,17 +931,17 @@ async def test_build_schema_vector_index(
     ])
 
     monkeypatch.setattr(
-        schema_linking,
+        schema_index,
         "generate_embeddings",
         mock_generate
     )
 
-    index = await schema_linking.build_schema_vector_index(
+    index = await schema_index.build_schema_vector_index(
         documents=embedding_documents,
         batch_size=2
     )
 
-    assert index["model"] == schema_linking.EMBEDDING_MODEL
+    assert index["model"] == schema_index.EMBEDDING_MODEL
     assert index["dimensions"] == 2
     assert index["document_count"] == 2
 
@@ -954,7 +964,7 @@ async def test_build_schema_vector_index(
 @pytest.mark.asyncio
 async def test_build_schema_vector_index_empty():
     with pytest.raises(ValueError, match="must not be empty"):
-        await schema_linking.build_schema_vector_index([])
+        await schema_index.build_schema_vector_index([])
 
 @pytest.mark.asyncio
 async def test_build_schema_vector_index_duplicate_ids(
@@ -966,7 +976,7 @@ async def test_build_schema_vector_index_duplicate_ids(
     ]
 
     with pytest.raises(ValueError, match="Duplicate"):
-        await schema_linking.build_schema_vector_index(
+        await schema_index.build_schema_vector_index(
             documents
         )
 
@@ -984,13 +994,13 @@ async def test_schema_vector_index_cache_hit(
     ])
 
     monkeypatch.setattr(
-        schema_linking,
+        schema_index,
         "generate_embeddings",
         mock_generate
     )
 
     first_index, first_hit = (
-        await schema_linking.load_or_build_schema_vector_index(
+        await schema_index.load_or_build_schema_vector_index(
             documents=embedding_documents,
             cache_path=cache_path
         )
@@ -1000,7 +1010,7 @@ async def test_schema_vector_index_cache_hit(
     assert cache_path.exists()
 
     second_index, second_hit = (
-        await schema_linking.load_or_build_schema_vector_index(
+        await schema_index.load_or_build_schema_vector_index(
             documents=embedding_documents,
             cache_path=cache_path
         )
@@ -1025,12 +1035,12 @@ async def test_schema_vector_index_cache_invalidation(
     ])
 
     monkeypatch.setattr(
-        schema_linking,
+        schema_index,
         "generate_embeddings",
         mock_generate
     )
 
-    await schema_linking.load_or_build_schema_vector_index(
+    await schema_index.load_or_build_schema_vector_index(
         documents=embedding_documents,
         cache_path=cache_path
     )
@@ -1040,7 +1050,7 @@ async def test_schema_vector_index_cache_invalidation(
     )
 
     index, cache_hit = (
-        await schema_linking.load_or_build_schema_vector_index(
+        await schema_index.load_or_build_schema_vector_index(
             documents=embedding_documents,
             cache_path=cache_path
         )
@@ -1072,13 +1082,13 @@ async def test_schema_vector_index_corrupted_cache(
     ])
 
     monkeypatch.setattr(
-        schema_linking,
+        schema_index,
         "generate_embeddings",
         mock_generate
     )
 
     index, cache_hit = (
-        await schema_linking.load_or_build_schema_vector_index(
+        await schema_index.load_or_build_schema_vector_index(
             documents=embedding_documents,
             cache_path=cache_path
         )

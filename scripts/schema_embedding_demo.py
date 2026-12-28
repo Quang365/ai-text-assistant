@@ -5,7 +5,7 @@ from app.services.schema_service import (
     load_enriched_schema_catalog,
 )
 
-from app.services.schema_linking_service import (
+from app.services.schema_index_service import (
     build_schema_documents,
     load_or_build_schema_vector_index,
 )
