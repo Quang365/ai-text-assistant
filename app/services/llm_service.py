@@ -1,3 +1,4 @@
+import math
 import os
 
 from dotenv import load_dotenv
@@ -15,7 +16,6 @@ client = AsyncOpenAI(
 )
 
 MODEL = os.getenv("OPENROUTER_MODEL")
-
 
 async def chat_completion(messages: list, tools: list):
     response = await call_with_retry(

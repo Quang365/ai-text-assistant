@@ -1,0 +1,443 @@
+{
+  "branches": {
+    "description": "Bank branch locations and the cities in which they operate.",
+    "synonyms": [
+      "bank branch",
+      "branch location"
+    ],
+    "columns": {
+      "branch_id": {
+        "description": "Unique identifier of a bank branch.",
+        "synonyms": [
+          "branch identifier"
+        ]
+      },
+      "branch_name": {
+        "description": "Name of the bank branch.",
+        "synonyms": [
+          "branch label"
+        ]
+      },
+      "city": {
+        "description": "City where the branch is located.",
+        "synonyms": [
+          "municipality",
+          "branch city"
+        ]
+      }
+    }
+  },
+  "customers": {
+    "description": "Registered individual and corporate customers of the bank.",
+    "synonyms": [
+      "client",
+      "customer profile",
+      "customer master"
+    ],
+    "columns": {
+      "customer_id": {
+        "description": "Unique identifier of a customer.",
+        "synonyms": [
+          "client identifier"
+        ]
+      },
+      "registered_branch_id": {
+        "description": "Identifier of the branch at which the customer was originally registered, distinct from the branch managing an account.",
+        "synonyms": [
+          "registration branch",
+          "onboarding branch"
+        ]
+      },
+      "full_name": {
+        "description": "Name of the individual customer or corporate customer.",
+        "synonyms": [
+          "client name",
+          "company name"
+        ]
+      },
+      "customer_type": {
+        "description": "Customer classification: INDIVIDUAL or CORPORATE.",
+        "synonyms": [
+          "customer segment",
+          "client category"
+        ]
+      },
+      "registration_date": {
+        "description": "Date on which the customer registered with the bank.",
+        "synonyms": [
+          "onboarding date",
+          "customer registration"
+        ]
+      }
+    }
+  },
+  "account_types": {
+    "description": "Reference data describing categories of bank accounts.",
+    "synonyms": [
+      "account category",
+      "account product",
+      "account classification"
+    ],
+    "columns": {
+      "account_type_id": {
+        "description": "Unique identifier of an account category.",
+        "synonyms": [
+          "account category identifier"
+        ]
+      },
+      "type_name": {
+        "description": "Name of an account category, such as Current Account, Savings Account, Term Deposit, or Business Account.",
+        "synonyms": [
+          "account category name",
+          "deposit type"
+        ]
+      }
+    }
+  },
+  "accounts": {
+    "description": "Bank accounts owned by registered customers and managed by bank branches; contains current recorded balances and account status.",
+    "synonyms": [
+      "bank account",
+      "deposit account",
+      "customer account"
+    ],
+    "columns": {
+      "account_id": {
+        "description": "Unique identifier of a bank account.",
+        "synonyms": [
+          "account identifier"
+        ]
+      },
+      "customer_id": {
+        "description": "Identifier of the customer who owns the account.",
+        "synonyms": [
+          "account holder",
+          "account owner"
+        ]
+      },
+      "branch_id": {
+        "description": "Identifier of the branch managing the account, not necessarily the customer registration branch.",
+        "synonyms": [
+          "managing branch",
+          "account servicing branch"
+        ]
+      },
+      "account_type_id": {
+        "description": "Identifier of the account category.",
+        "synonyms": [
+          "account product identifier"
+        ]
+      },
+      "balance": {
+        "description": "Current recorded monetary balance of the bank account in VND; not a loan liability or a separately calculated available balance.",
+        "synonyms": [
+          "account balance",
+          "funds",
+          "deposit balance"
+        ]
+      },
+      "status": {
+        "description": "Account lifecycle status: ACTIVE, INACTIVE or CLOSED.",
+        "synonyms": [
+          "account state"
+        ]
+      }
+    }
+  },
+  "transaction_types": {
+    "description": "Reference data defining the categories of bank account transactions.",
+    "synonyms": [
+      "transaction category",
+      "transaction classification"
+    ],
+    "columns": {
+      "transaction_type_id": {
+        "description": "Unique identifier of a transaction category.",
+        "synonyms": [
+          "transaction category identifier"
+        ]
+      },
+      "type_name": {
+        "description": "Transaction category name, such as Transfer, Deposit, Withdrawal, Bill Payment or Interest Payment.",
+        "synonyms": [
+          "transaction category name",
+          "transaction kind"
+        ]
+      }
+    }
+  },
+  "transactions": {
+    "description": "Individual monetary movements recorded against bank accounts.",
+    "synonyms": [
+      "account transaction",
+      "money movement",
+      "account activity"
+    ],
+    "columns": {
+      "transaction_id": {
+        "description": "Unique identifier of a transaction.",
+        "synonyms": [
+          "transaction reference"
+        ]
+      },
+      "account_id": {
+        "description": "Identifier of the bank account against which the transaction was recorded.",
+        "synonyms": [
+          "related bank account"
+        ]
+      },
+      "transaction_type_id": {
+        "description": "Identifier of the transaction category.",
+        "synonyms": [
+          "transaction category identifier"
+        ]
+      },
+      "amount": {
+        "description": "Positive monetary amount of the transaction in VND; direction determines whether it is incoming or outgoing.",
+        "synonyms": [
+          "transaction value",
+          "payment amount"
+        ]
+      },
+      "direction": {
+        "description": "Direction relative to the account: CREDIT denotes an incoming amount and DEBIT denotes an outgoing amount.",
+        "synonyms": [
+          "inflow",
+          "outflow",
+          "credit movement",
+          "debit movement"
+        ]
+      },
+      "transaction_date": {
+        "description": "Date and time at which the transaction was recorded.",
+        "synonyms": [
+          "transaction timestamp",
+          "transaction time"
+        ]
+      }
+    }
+  },
+  "cards": {
+    "description": "Debit and credit cards associated with bank accounts.",
+    "synonyms": [
+      "bank card",
+      "payment card"
+    ],
+    "columns": {
+      "card_id": {
+        "description": "Unique identifier of a bank card.",
+        "synonyms": [
+          "card identifier"
+        ]
+      },
+      "account_id": {
+        "description": "Identifier of the bank account associated with a card.",
+        "synonyms": [
+          "linked account"
+        ]
+      },
+      "card_type": {
+        "description": "Card category: DEBIT or CREDIT.",
+        "synonyms": [
+          "payment card type"
+        ]
+      },
+      "status": {
+        "description": "Card lifecycle status: ACTIVE, BLOCKED or EXPIRED.",
+        "synonyms": [
+          "card state",
+          "card blocking status"
+        ]
+      }
+    }
+  },
+  "loan_products": {
+    "description": "Reference data defining bank loan product categories.",
+    "synonyms": [
+      "credit product",
+      "loan category",
+      "lending product"
+    ],
+    "columns": {
+      "loan_product_id": {
+        "description": "Unique identifier of a loan product.",
+        "synonyms": [
+          "lending product identifier"
+        ]
+      },
+      "product_name": {
+        "description": "Loan product name, such as Personal Loan, Home Loan, Auto Loan or Business Loan.",
+        "synonyms": [
+          "loan category name",
+          "credit product name"
+        ]
+      }
+    }
+  },
+  "loans": {
+    "description": "Loans granted to customers, including managing branch, original principal, remaining principal, interest rate and status.",
+    "synonyms": [
+      "customer borrowing",
+      "bank loan",
+      "credit facility"
+    ],
+    "columns": {
+      "loan_id": {
+        "description": "Unique identifier of a loan.",
+        "synonyms": [
+          "loan reference"
+        ]
+      },
+      "customer_id": {
+        "description": "Identifier of the customer who borrowed the loan.",
+        "synonyms": [
+          "borrower",
+          "borrower identifier"
+        ]
+      },
+      "branch_id": {
+        "description": "Identifier of the branch associated with the loan.",
+        "synonyms": [
+          "lending branch",
+          "loan servicing branch"
+        ]
+      },
+      "loan_product_id": {
+        "description": "Identifier of the loan product.",
+        "synonyms": [
+          "loan category identifier"
+        ]
+      },
+      "principal_amount": {
+        "description": "Original principal amount granted for the loan in VND, before principal repayments.",
+        "synonyms": [
+          "original loan amount",
+          "initial principal"
+        ]
+      },
+      "outstanding_balance": {
+        "description": "Remaining loan principal in VND after recorded principal repayments; excludes unmodeled fees or interest charges.",
+        "synonyms": [
+          "remaining principal",
+          "unpaid loan amount",
+          "outstanding debt"
+        ]
+      },
+      "interest_rate": {
+        "description": "Interest rate recorded for the loan in percentage units.",
+        "synonyms": [
+          "loan rate",
+          "borrowing rate"
+        ]
+      },
+      "status": {
+        "description": "Loan lifecycle status: ACTIVE, PAID or OVERDUE.",
+        "synonyms": [
+          "loan state",
+          "repayment status"
+        ]
+      }
+    }
+  },
+  "loan_payments": {
+    "description": "Recorded payments against loans; in this synthetic database all payments reduce principal.",
+    "synonyms": [
+      "loan repayment",
+      "principal repayment"
+    ],
+    "columns": {
+      "payment_id": {
+        "description": "Unique identifier of a recorded loan payment.",
+        "synonyms": [
+          "payment reference"
+        ]
+      },
+      "loan_id": {
+        "description": "Identifier of the loan to which a payment applies.",
+        "synonyms": [
+          "related loan"
+        ]
+      },
+      "amount": {
+        "description": "Positive loan payment amount in VND, treated as principal repayment in this synthetic database.",
+        "synonyms": [
+          "repayment amount",
+          "principal payment"
+        ]
+      },
+      "payment_date": {
+        "description": "Date on which a loan payment was recorded.",
+        "synonyms": [
+          "repayment date"
+        ]
+      }
+    }
+  },
+  "departments": {
+    "description": "Reference data for organizational departments in the bank.",
+    "synonyms": [
+      "business unit",
+      "organizational unit",
+      "department directory"
+    ],
+    "columns": {
+      "department_id": {
+        "description": "Unique identifier of a department.",
+        "synonyms": [
+          "department identifier"
+        ]
+      },
+      "department_name": {
+        "description": "Name of the organizational department.",
+        "synonyms": [
+          "business unit name",
+          "department label"
+        ]
+      }
+    }
+  },
+  "employees": {
+    "description": "Bank employees assigned to a branch and organizational department.",
+    "synonyms": [
+      "staff",
+      "bank personnel",
+      "workforce"
+    ],
+    "columns": {
+      "employee_id": {
+        "description": "Unique identifier of a bank employee.",
+        "synonyms": [
+          "staff identifier"
+        ]
+      },
+      "branch_id": {
+        "description": "Identifier of the branch to which the employee is assigned.",
+        "synonyms": [
+          "work location",
+          "assigned branch"
+        ]
+      },
+      "department_id": {
+        "description": "Identifier of the department to which the employee belongs.",
+        "synonyms": [
+          "assigned department",
+          "business unit identifier"
+        ]
+      },
+      "full_name": {
+        "description": "Full name of the employee.",
+        "synonyms": [
+          "staff name",
+          "employee name"
+        ]
+      },
+      "job_title": {
+        "description": "Job title or position held by the employee.",
+        "synonyms": [
+          "staff position",
+          "employee role"
+        ]
+      }
+    }
+  }
+}
