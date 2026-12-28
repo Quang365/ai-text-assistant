@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+
+    # Dummy values for mocked unit tests; no live API credentials needed.
+    env:
+      OPENROUTER_API_KEY: test-key
+      OPENROUTER_MODEL: test-model
+      VOYAGE_API_KEY: test-key
+      VOYAGE_EMBEDDING_MODEL: voyage-4-lite
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Validate Docker Compose configuration
+        env:
+          POSTGRES_DB: banking_db
+          POSTGRES_USER: banking_admin
+          POSTGRES_PASSWORD: test-password
+          TOOLBOX_DB_USER: toolbox_user
+          TOOLBOX_DB_PASSWORD: test-password
+        run: docker compose config --quiet
+
+      - name: Build Docker image
+        run: docker build -t ai-text-assistant:ci .
