@@ -25,3 +25,9 @@ SET default_transaction_read_only = on;
 
 ALTER ROLE toolbox_user
 SET statement_timeout = '10s';
+
+ALTER ROLE toolbox_user IN DATABASE banking_db
+SET default_transaction_read_only = on;
+
+ALTER ROLE toolbox_user IN DATABASE banking_db
+SET lock_timeout = '2s';

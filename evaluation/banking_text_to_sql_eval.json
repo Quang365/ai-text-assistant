@@ -1,0 +1,347 @@
+[
+  {
+    "id": "Q01",
+    "category": "single_table",
+    "difficulty": "easy",
+    "question": "How many customers are registered in the database?",
+    "relevant_tables": [
+      "customers"
+    ],
+    "relevant_columns": [],
+    "ground_truth_sql": "SELECT COUNT(*) AS total_customers FROM customers;",
+    "ordered_result": false
+  },
+  {
+    "id": "Q02",
+    "category": "single_table",
+    "difficulty": "easy",
+    "question": "What is the full name and customer type of customer ID 12?",
+    "relevant_tables": [
+      "customers"
+    ],
+    "relevant_columns": [
+      "customers.customer_id",
+      "customers.full_name",
+      "customers.customer_type"
+    ],
+    "ground_truth_sql": "SELECT full_name, customer_type FROM customers WHERE customer_id = 12;",
+    "ordered_result": false
+  },
+  {
+    "id": "Q03",
+    "category": "single_table",
+    "difficulty": "easy",
+    "question": "List the branch names and cities for all branches, ordered by branch ID.",
+    "relevant_tables": [
+      "branches"
+    ],
+    "relevant_columns": [
+      "branches.branch_id",
+      "branches.branch_name",
+      "branches.city"
+    ],
+    "ground_truth_sql": "SELECT branch_name, city FROM branches ORDER BY branch_id;",
+    "ordered_result": true
+  },
+  {
+    "id": "Q04",
+    "category": "single_table",
+    "difficulty": "easy",
+    "question": "List the loan IDs and outstanding balances of the five largest overdue loans by outstanding balance. Break ties by loan ID.",
+    "relevant_tables": [
+      "loans"
+    ],
+    "relevant_columns": [
+      "loans.loan_id",
+      "loans.outstanding_balance",
+      "loans.status"
+    ],
+    "ground_truth_sql": "SELECT loan_id, outstanding_balance FROM loans WHERE status = 'OVERDUE' ORDER BY outstanding_balance DESC, loan_id LIMIT 5;",
+    "ordered_result": true
+  },
+  {
+    "id": "Q05",
+    "category": "filter_aggregation",
+    "difficulty": "easy",
+    "question": "How many active bank accounts are there?",
+    "relevant_tables": [
+      "accounts"
+    ],
+    "relevant_columns": [
+      "accounts.status"
+    ],
+    "ground_truth_sql": "SELECT COUNT(*) AS active_account_count FROM accounts WHERE status = 'ACTIVE';",
+    "ordered_result": false
+  },
+  {
+    "id": "Q06",
+    "category": "filter_aggregation",
+    "difficulty": "easy",
+    "question": "How many corporate customers registered during calendar year 2023?",
+    "relevant_tables": [
+      "customers"
+    ],
+    "relevant_columns": [
+      "customers.customer_type",
+      "customers.registration_date"
+    ],
+    "ground_truth_sql": "SELECT COUNT(*) AS customer_count FROM customers WHERE customer_type = 'CORPORATE' AND registration_date >= '2023-01-01' AND registration_date < '2024-01-01';",
+    "ordered_result": false
+  },
+  {
+    "id": "Q07",
+    "category": "filter_aggregation",
+    "difficulty": "medium",
+    "question": "For each transaction direction, show the total transaction amount in VND for June 2025.",
+    "relevant_tables": [
+      "transactions"
+    ],
+    "relevant_columns": [
+      "transactions.direction",
+      "transactions.amount",
+      "transactions.transaction_date"
+    ],
+    "ground_truth_sql": "SELECT direction, SUM(amount) AS total_amount FROM transactions WHERE transaction_date >= '2025-06-01' AND transaction_date < '2025-07-01' GROUP BY direction;",
+    "ordered_result": false
+  },
+  {
+    "id": "Q08",
+    "category": "filter_aggregation",
+    "difficulty": "medium",
+    "question": "What is the average annual interest rate, rounded to two decimal places, for each loan status?",
+    "relevant_tables": [
+      "loans"
+    ],
+    "relevant_columns": [
+      "loans.status",
+      "loans.interest_rate"
+    ],
+    "ground_truth_sql": "SELECT status, ROUND(AVG(interest_rate), 2) AS average_interest_rate FROM loans GROUP BY status;",
+    "ordered_result": false
+  },
+  {
+    "id": "Q09",
+    "category": "multi_table_join",
+    "difficulty": "medium",
+    "question": "List account IDs, account type names and balances for customer ID 12.",
+    "relevant_tables": [
+      "accounts",
+      "account_types"
+    ],
+    "relevant_columns": [
+      "accounts.account_id",
+      "accounts.customer_id",
+      "accounts.account_type_id",
+      "accounts.balance",
+      "account_types.account_type_id",
+      "account_types.type_name"
+    ],
+    "ground_truth_sql": "SELECT a.account_id, at.type_name, a.balance FROM accounts a JOIN account_types at ON a.account_type_id = at.account_type_id WHERE a.customer_id = 12;",
+    "ordered_result": false
+  },
+  {
+    "id": "Q10",
+    "category": "multi_table_join",
+    "difficulty": "medium",
+    "question": "Which five branches have the highest total balance across active accounts they manage? Return branch ID, name and total balance, ranked descending, breaking ties by branch ID.",
+    "relevant_tables": [
+      "accounts",
+      "branches"
+    ],
+    "relevant_columns": [
+      "accounts.branch_id",
+      "accounts.balance",
+      "accounts.status",
+      "branches.branch_id",
+      "branches.branch_name"
+    ],
+    "ground_truth_sql": "SELECT b.branch_id, b.branch_name, SUM(a.balance) AS total_balance FROM accounts a JOIN branches b ON a.branch_id = b.branch_id WHERE a.status = 'ACTIVE' GROUP BY b.branch_id, b.branch_name ORDER BY total_balance DESC, b.branch_id LIMIT 5;",
+    "ordered_result": true
+  },
+  {
+    "id": "Q11",
+    "category": "multi_table_join",
+    "difficulty": "medium",
+    "question": "How many customers originally registered at each branch in Ho Chi Minh City? Include branches with zero customers. Return branch ID, name and count.",
+    "relevant_tables": [
+      "branches",
+      "customers"
+    ],
+    "relevant_columns": [
+      "branches.branch_id",
+      "branches.branch_name",
+      "branches.city",
+      "customers.registered_branch_id",
+      "customers.customer_id"
+    ],
+    "ground_truth_sql": "SELECT b.branch_id, b.branch_name, COUNT(c.customer_id) AS customer_count FROM branches b LEFT JOIN customers c ON c.registered_branch_id = b.branch_id WHERE b.city = 'Ho Chi Minh City' GROUP BY b.branch_id, b.branch_name;",
+    "ordered_result": false
+  },
+  {
+    "id": "Q12",
+    "category": "multi_table_join",
+    "difficulty": "medium",
+    "question": "How many employees work in the Information Technology department?",
+    "relevant_tables": [
+      "employees",
+      "departments"
+    ],
+    "relevant_columns": [
+      "employees.department_id",
+      "departments.department_id",
+      "departments.department_name"
+    ],
+    "ground_truth_sql": "SELECT COUNT(*) AS employee_count FROM employees e JOIN departments d ON e.department_id = d.department_id WHERE d.department_name = 'Information Technology';",
+    "ordered_result": false
+  },
+  {
+    "id": "Q13",
+    "category": "complex_query",
+    "difficulty": "hard",
+    "question": "For the customer whose exact full name is Customer 12, return the five latest transactions across all their accounts. Include transaction ID, account ID, transaction type name, date and amount. Break timestamp ties by transaction ID descending.",
+    "relevant_tables": [
+      "customers",
+      "accounts",
+      "transactions",
+      "transaction_types"
+    ],
+    "relevant_columns": [
+      "customers.customer_id",
+      "customers.full_name",
+      "accounts.customer_id",
+      "accounts.account_id",
+      "transactions.account_id",
+      "transactions.transaction_id",
+      "transactions.transaction_date",
+      "transactions.amount",
+      "transactions.transaction_type_id",
+      "transaction_types.transaction_type_id",
+      "transaction_types.type_name"
+    ],
+    "ground_truth_sql": "SELECT t.transaction_id, t.account_id, tt.type_name, t.transaction_date, t.amount FROM customers c JOIN accounts a ON c.customer_id = a.customer_id JOIN transactions t ON a.account_id = t.account_id JOIN transaction_types tt ON t.transaction_type_id = tt.transaction_type_id WHERE c.full_name = 'Customer 12' ORDER BY t.transaction_date DESC, t.transaction_id DESC LIMIT 5;",
+    "ordered_result": true
+  },
+  {
+    "id": "Q14",
+    "category": "complex_query",
+    "difficulty": "hard",
+    "question": "For each loan product that has payments, show total payments received during 2025, in VND. Return product name and total amount.",
+    "relevant_tables": [
+      "loan_products",
+      "loans",
+      "loan_payments"
+    ],
+    "relevant_columns": [
+      "loan_products.loan_product_id",
+      "loan_products.product_name",
+      "loans.loan_product_id",
+      "loans.loan_id",
+      "loan_payments.loan_id",
+      "loan_payments.amount",
+      "loan_payments.payment_date"
+    ],
+    "ground_truth_sql": "SELECT lp.product_name, SUM(p.amount) AS total_paid FROM loan_products lp JOIN loans l ON lp.loan_product_id = l.loan_product_id JOIN loan_payments p ON l.loan_id = p.loan_id WHERE p.payment_date >= '2025-01-01' AND p.payment_date < '2026-01-01' GROUP BY lp.product_name;",
+    "ordered_result": false
+  },
+  {
+    "id": "Q15",
+    "category": "complex_query",
+    "difficulty": "hard",
+    "question": "How many customers have never had any loan recorded in the database?",
+    "relevant_tables": [
+      "customers",
+      "loans"
+    ],
+    "relevant_columns": [
+      "customers.customer_id",
+      "loans.customer_id"
+    ],
+    "ground_truth_sql": "SELECT COUNT(*) AS customers_without_loans FROM customers c WHERE NOT EXISTS (SELECT 1 FROM loans l WHERE l.customer_id = c.customer_id);",
+    "ordered_result": false
+  },
+  {
+    "id": "Q16",
+    "category": "complex_query",
+    "difficulty": "hard",
+    "question": "For the five customers with the highest combined balance across active accounts, show their customer ID, full name, total active account balance and total outstanding loan balance across all their loans (zero if no loans). Break ties by customer ID.",
+    "relevant_tables": [
+      "customers",
+      "accounts",
+      "loans"
+    ],
+    "relevant_columns": [
+      "customers.customer_id",
+      "customers.full_name",
+      "accounts.customer_id",
+      "accounts.balance",
+      "accounts.status",
+      "loans.customer_id",
+      "loans.outstanding_balance"
+    ],
+    "ground_truth_sql": "WITH ab AS (SELECT customer_id, SUM(balance) AS total_active_balance FROM accounts WHERE status = 'ACTIVE' GROUP BY customer_id), lb AS (SELECT customer_id, SUM(outstanding_balance) AS total_outstanding FROM loans GROUP BY customer_id) SELECT c.customer_id, c.full_name, ab.total_active_balance, COALESCE(lb.total_outstanding, 0) AS total_outstanding FROM customers c JOIN ab ON c.customer_id = ab.customer_id LEFT JOIN lb ON c.customer_id = lb.customer_id ORDER BY ab.total_active_balance DESC, c.customer_id LIMIT 5;",
+    "ordered_result": true
+  },
+  {
+    "id": "Q17",
+    "category": "semantic_value_linking",
+    "difficulty": "medium",
+    "question": "What is the total remaining loan principal still owed by all customers, regardless of loan status?",
+    "relevant_tables": [
+      "loans"
+    ],
+    "relevant_columns": [
+      "loans.outstanding_balance"
+    ],
+    "ground_truth_sql": "SELECT SUM(outstanding_balance) AS total_unpaid_principal FROM loans;",
+    "ordered_result": false
+  },
+  {
+    "id": "Q18",
+    "category": "semantic_value_linking",
+    "difficulty": "medium",
+    "question": "How much money flowed out of all bank accounts during July 2025?",
+    "relevant_tables": [
+      "transactions"
+    ],
+    "relevant_columns": [
+      "transactions.amount",
+      "transactions.direction",
+      "transactions.transaction_date"
+    ],
+    "ground_truth_sql": "SELECT SUM(amount) AS total_outflow FROM transactions WHERE direction = 'DEBIT' AND transaction_date >= '2025-07-01' AND transaction_date < '2025-08-01';",
+    "ordered_result": false
+  },
+  {
+    "id": "Q19",
+    "category": "semantic_value_linking",
+    "difficulty": "medium",
+    "question": "How many currently active fixed-term deposit accounts are there?",
+    "relevant_tables": [
+      "accounts",
+      "account_types"
+    ],
+    "relevant_columns": [
+      "accounts.account_type_id",
+      "accounts.status",
+      "account_types.account_type_id",
+      "account_types.type_name"
+    ],
+    "ground_truth_sql": "SELECT COUNT(*) AS active_term_deposits FROM accounts a JOIN account_types at ON a.account_type_id = at.account_type_id WHERE a.status = 'ACTIVE' AND at.type_name = 'Term Deposit';",
+    "ordered_result": false
+  },
+  {
+    "id": "Q20",
+    "category": "semantic_value_linking",
+    "difficulty": "medium",
+    "question": "How many credit cards are currently frozen rather than expired?",
+    "relevant_tables": [
+      "cards"
+    ],
+    "relevant_columns": [
+      "cards.card_type",
+      "cards.status"
+    ],
+    "ground_truth_sql": "SELECT COUNT(*) AS blocked_credit_cards FROM cards WHERE card_type = 'CREDIT' AND status = 'BLOCKED';",
+    "ordered_result": false
+  }
+]

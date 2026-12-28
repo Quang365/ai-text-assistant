@@ -1,8 +1,3 @@
-
-# =========================
-# Database Source
-# =========================
-
 kind: source
 name: banking-db
 type: postgres
@@ -12,11 +7,8 @@ database: ${POSTGRES_DB}
 user: ${TOOLBOX_DB_USER}
 password: ${TOOLBOX_DB_PASSWORD}
 
-# =========================
-# Customer Tools
-# =========================
-
 ---
+
 kind: tool
 name: search_customers
 type: postgres-sql
@@ -41,6 +33,7 @@ statement: |
   LIMIT 20;
 
 ---
+
 kind: tool
 name: get_customer_accounts
 type: postgres-sql
@@ -68,11 +61,8 @@ statement: |
   WHERE a.customer_id = $1
   ORDER BY a.account_id;
 
-# =========================
-# Transaction Tools
-# =========================
-
 ---
+
 kind: tool
 name: get_account_transactions
 type: postgres-sql
@@ -100,11 +90,8 @@ statement: |
            t.transaction_id DESC
   LIMIT 20;
 
-# =========================
-# Loan Tools
-# =========================
-
 ---
+
 kind: tool
 name: get_customer_loans
 type: postgres-sql
@@ -136,11 +123,8 @@ statement: |
   WHERE l.customer_id = $1
   ORDER BY l.loan_id;
 
-# =========================
-# Branch Tools
-# =========================
-
 ---
+
 kind: tool
 name: get_branch_statistics
 type: postgres-sql
@@ -176,11 +160,8 @@ statement: |
       b.branch_name,
       b.city;
 
-# =========================
-# Financial Summary Tools
-# =========================
-
 ---
+
 kind: tool
 name: get_customer_financial_summary
 type: postgres-sql
@@ -224,11 +205,8 @@ statement: |
   FROM customers c
   WHERE c.customer_id = $1;
 
-# =========================
-# Toolset
-# =========================
-
 ---
+
 kind: toolset
 name: banking-tools
 tools:
@@ -238,3 +216,46 @@ tools:
   - get_customer_loans
   - get_branch_statistics
   - get_customer_financial_summary
+
+---
+
+kind: tool
+name: list_tables
+type: postgres-list-tables
+source: banking-db
+description: |
+  Discover available tables and inspect their schema
+  in the banking database.
+
+  Use simple output to discover table names.
+  Use detailed output to retrieve columns, data types,
+  constraints and relationships for relevant tables.
+
+  Inspect the database schema before generating SQL.
+
+---
+
+kind: tool
+name: execute_sql
+type: postgres-execute-sql
+source: banking-db
+description: |
+  Execute a read-only PostgreSQL query against the
+  synthetic banking database.
+
+  Use this tool after inspecting the relevant database
+  schema.
+
+  Generate SELECT queries only.
+  Never modify database data or database structure.
+  Use explicit column names instead of SELECT *.
+  Limit the number of returned rows when appropriate.
+  Do not invent table names or column names.
+
+---
+
+kind: toolset
+name: text-to-sql-tools
+tools:
+  - list_tables
+  - execute_sql
