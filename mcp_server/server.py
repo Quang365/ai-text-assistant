@@ -7,6 +7,10 @@ from mcp.server.mcpserver import MCPServer
 
 from mcp_server.tools.weather import fetch_weather
 from shared.openrouter import call_with_retry, LLMError
+from shared.voyage import (
+    generate_embeddings,
+    EMBEDDING_MODEL,
+)
 
 # Load .env from the project root
 env_path = Path(__file__).resolve().parents[1] / ".env"
@@ -14,16 +18,12 @@ load_dotenv(env_path)
 
 api_key = os.getenv("OPENROUTER_API_KEY")
 model = os.getenv("OPENROUTER_MODEL")
-embedding_model = os.getenv("OPENROUTER_EMBEDDING_MODEL")
 
 if not api_key:
     raise RuntimeError("OPENROUTER_API_KEY is missing from .env")
 
 if not model:
     raise RuntimeError("OPENROUTER_MODEL is missing from .env")
-
-if not embedding_model:
-    raise RuntimeError("OPENROUTER_EMBEDDING_MODEL is missing from .env")
 
 client = AsyncOpenAI(
     api_key=api_key,
@@ -79,22 +79,35 @@ async def generate_embedding(
     text: str,
     input_type: str = "query",
 ) -> dict:
-    """Generate an embedding vector for the provided text."""
+    """
+    Generate an embedding vector for the provided text.
 
-    if input_type not in ["query", "passage"]:
-        raise ValueError("input_type must be 'query' or 'passage'.")
+    Args:
+        text: Text to embed.
+        input_type: Either 'query' or 'passage'.
+    """
 
-    response = await call_with_retry(
-        lambda: client.embeddings.create(
-            model=embedding_model,
-            input=text,
+    if input_type not in {"query", "passage"}:
+        raise ValueError(
+            "input_type must be 'query' or 'passage'."
         )
+
+    voyage_input_type = (
+        "document"
+        if input_type == "passage"
+        else "query"
     )
 
-    embedding = response.data[0].embedding
+    embeddings = await generate_embeddings(
+        texts=[text],
+        input_type=voyage_input_type,
+        batch_size=1,
+    )
+
+    embedding = embeddings[0]
 
     return {
-        "model": embedding_model,
+        "model": EMBEDDING_MODEL,
         "dimensions": len(embedding),
         "embedding": embedding,
     }

@@ -30,6 +30,9 @@ async def call_with_retry(request_func, max_retries=3):
 
         except APIStatusError as exc:
             if exc.status_code not in RETRYABLE_STATUS_CODES:
+
+                print("OpenRouter error details:", exc.body)
+
                 raise LLMError(
                     f"OpenRouter API error: {exc.status_code}"
                 ) from exc

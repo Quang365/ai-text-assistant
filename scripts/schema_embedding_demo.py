@@ -8,6 +8,11 @@ from app.services.schema_linking_service import (
     build_schema_documents,
 )
 
+from shared.voyage import (
+    generate_embeddings,
+    EMBEDDING_MODEL,
+)
+
 
 async def main():
 
@@ -51,6 +56,33 @@ async def main():
         indent=2,
         ensure_ascii=False,
     ))
+
+    print("\nTesting batch embedding...")
+
+    sample_documents = documents[:3]
+
+    texts = [
+        doc["text"]
+        for doc in sample_documents
+    ]
+
+    embeddings = await generate_embeddings(
+        texts,
+        batch_size=3,
+    )
+
+    print(f"Embedding model: {EMBEDDING_MODEL}")
+    print(f"Input documents: {len(texts)}")
+    print(f"Generated embeddings: {len(embeddings)}")
+
+    for document, embedding in zip(
+        sample_documents,
+        embeddings,
+        strict=True,
+    ):
+        print(f"\nDocument: {document['id']}")
+        print(f"Dimensions: {len(embedding)}")
+        print(f"First 5 values: {embedding[:5]}")
 
 
 if __name__ == "__main__":
