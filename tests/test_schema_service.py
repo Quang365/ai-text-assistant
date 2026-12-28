@@ -3,7 +3,11 @@ import pytest
 
 from copy import deepcopy
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+
+from app.services import schema_linking_service as schema_linking
+from shared import voyage as voyage_service
 
 from app.services.schema_service import (
     normalize_column,
@@ -817,3 +821,276 @@ def test_build_schema_documents_unique_ids():
 
 def test_build_schema_documents_empty_catalog():
     assert build_schema_documents({}) == []
+
+@pytest.fixture
+def embedding_documents():
+    return [
+        {
+            "id": "table:accounts",
+            "type": "table",
+            "table_name": "accounts",
+            "text": "Table: accounts"
+        },
+        {
+            "id": "column:accounts.balance",
+            "type": "column",
+            "table_name": "accounts",
+            "column_name": "balance",
+            "text": "Column: balance"
+        }
+    ]
+
+@pytest.mark.asyncio
+async def test_voyage_batch_embedding(monkeypatch):
+    monkeypatch.setenv("VOYAGE_API_KEY", "test-key")
+
+    mock_client = MagicMock()
+
+    mock_client.embed = AsyncMock(side_effect=[
+        SimpleNamespace(embeddings=[
+            [0.1, 0.2],
+            [0.3, 0.4]
+        ]),
+        SimpleNamespace(embeddings=[
+            [0.5, 0.6]
+        ])
+    ])
+
+    monkeypatch.setattr(
+        voyage_service.voyageai,
+        "AsyncClient",
+        MagicMock(return_value=mock_client)
+    )
+
+    embeddings = await voyage_service.generate_embeddings(
+        texts=["First", "Second", "Third"],
+        input_type="document",
+        batch_size=2
+    )
+
+    assert embeddings == [
+        [0.1, 0.2],
+        [0.3, 0.4],
+        [0.5, 0.6]
+    ]
+
+    assert mock_client.embed.await_count == 2
+
+@pytest.mark.asyncio
+async def test_voyage_invalid_input_type():
+    with pytest.raises(ValueError, match="Input type"):
+        await voyage_service.generate_embeddings(
+            texts=["Test"],
+            input_type="invalid"
+        )
+
+@pytest.mark.asyncio
+async def test_voyage_invalid_response_count(monkeypatch):
+    monkeypatch.setenv("VOYAGE_API_KEY", "test-key")
+
+    mock_client = MagicMock()
+
+    mock_client.embed = AsyncMock(
+        return_value=SimpleNamespace(
+            embeddings=[[0.1, 0.2]]
+        )
+    )
+
+    monkeypatch.setattr(
+        voyage_service.voyageai,
+        "AsyncClient",
+        MagicMock(return_value=mock_client)
+    )
+
+    with pytest.raises(
+        voyage_service.LLMError,
+        match="response count"
+    ):
+        await voyage_service.generate_embeddings(
+            texts=["First", "Second"]
+        )
+
+@pytest.mark.asyncio
+async def test_build_schema_vector_index(
+    monkeypatch,
+    embedding_documents
+):
+    mock_generate = AsyncMock(return_value=[
+        [0.1, 0.2],
+        [0.3, 0.4]
+    ])
+
+    monkeypatch.setattr(
+        schema_linking,
+        "generate_embeddings",
+        mock_generate
+    )
+
+    index = await schema_linking.build_schema_vector_index(
+        documents=embedding_documents,
+        batch_size=2
+    )
+
+    assert index["model"] == schema_linking.EMBEDDING_MODEL
+    assert index["dimensions"] == 2
+    assert index["document_count"] == 2
+
+    assert index["documents"][0]["id"] == "table:accounts"
+    assert index["documents"][0]["embedding"] == [0.1, 0.2]
+
+    assert index["documents"][1]["embedding"] == [0.3, 0.4]
+
+    mock_generate.assert_awaited_once_with(
+        texts=[
+            "Table: accounts",
+            "Column: balance"
+        ],
+        input_type="document",
+        batch_size=2
+    )
+
+    assert "embedding" not in embedding_documents[0]
+
+@pytest.mark.asyncio
+async def test_build_schema_vector_index_empty():
+    with pytest.raises(ValueError, match="must not be empty"):
+        await schema_linking.build_schema_vector_index([])
+
+@pytest.mark.asyncio
+async def test_build_schema_vector_index_duplicate_ids(
+    embedding_documents
+):
+    documents = [
+        embedding_documents[0],
+        embedding_documents[0]
+    ]
+
+    with pytest.raises(ValueError, match="Duplicate"):
+        await schema_linking.build_schema_vector_index(
+            documents
+        )
+
+@pytest.mark.asyncio
+async def test_schema_vector_index_cache_hit(
+    monkeypatch,
+    tmp_path,
+    embedding_documents
+):
+    cache_path = tmp_path / "schema_embeddings.json"
+
+    mock_generate = AsyncMock(return_value=[
+        [0.1, 0.2],
+        [0.3, 0.4]
+    ])
+
+    monkeypatch.setattr(
+        schema_linking,
+        "generate_embeddings",
+        mock_generate
+    )
+
+    first_index, first_hit = (
+        await schema_linking.load_or_build_schema_vector_index(
+            documents=embedding_documents,
+            cache_path=cache_path
+        )
+    )
+
+    assert first_hit is False
+    assert cache_path.exists()
+
+    second_index, second_hit = (
+        await schema_linking.load_or_build_schema_vector_index(
+            documents=embedding_documents,
+            cache_path=cache_path
+        )
+    )
+
+    assert second_hit is True
+    assert first_index == second_index
+
+    mock_generate.assert_awaited_once()
+
+@pytest.mark.asyncio
+async def test_schema_vector_index_cache_invalidation(
+    monkeypatch,
+    tmp_path,
+    embedding_documents
+):
+    cache_path = tmp_path / "schema_embeddings.json"
+
+    mock_generate = AsyncMock(return_value=[
+        [0.1, 0.2],
+        [0.3, 0.4]
+    ])
+
+    monkeypatch.setattr(
+        schema_linking,
+        "generate_embeddings",
+        mock_generate
+    )
+
+    await schema_linking.load_or_build_schema_vector_index(
+        documents=embedding_documents,
+        cache_path=cache_path
+    )
+
+    embedding_documents[0]["text"] = (
+        "Table: accounts\nDescription: Updated description"
+    )
+
+    index, cache_hit = (
+        await schema_linking.load_or_build_schema_vector_index(
+            documents=embedding_documents,
+            cache_path=cache_path
+        )
+    )
+
+    assert cache_hit is False
+    assert mock_generate.await_count == 2
+
+    assert index["documents"][0]["text"] == (
+        embedding_documents[0]["text"]
+    )
+
+@pytest.mark.asyncio
+async def test_schema_vector_index_corrupted_cache(
+    monkeypatch,
+    tmp_path,
+    embedding_documents
+):
+    cache_path = tmp_path / "schema_embeddings.json"
+
+    cache_path.write_text(
+        "invalid JSON",
+        encoding="utf-8"
+    )
+
+    mock_generate = AsyncMock(return_value=[
+        [0.1, 0.2],
+        [0.3, 0.4]
+    ])
+
+    monkeypatch.setattr(
+        schema_linking,
+        "generate_embeddings",
+        mock_generate
+    )
+
+    index, cache_hit = (
+        await schema_linking.load_or_build_schema_vector_index(
+            documents=embedding_documents,
+            cache_path=cache_path
+        )
+    )
+
+    assert cache_hit is False
+    assert index["document_count"] == 2
+
+    mock_generate.assert_awaited_once()
+
+    cached_data = json.loads(
+        cache_path.read_text(encoding="utf-8")
+    )
+
+    assert cached_data["index"] == index
