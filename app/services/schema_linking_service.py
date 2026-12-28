@@ -153,3 +153,78 @@ def lexical_schema_linking(
     )
 
     return results[:top_k_tables]
+
+def build_table_document(
+    table_name: str,
+    table: dict,
+) -> dict:
+
+    column_names = [
+        column["name"]
+        for column in table["columns"]
+    ]
+
+    text = "\n".join([
+        f"Table: {table_name}",
+        f"Description: {table.get('description') or ''}",
+        f"Synonyms: {', '.join(table.get('synonyms') or [])}",
+        f"Columns: {', '.join(column_names)}",
+    ])
+
+    return {
+        "id": f"table:{table_name}",
+        "type": "table",
+        "table_name": table_name,
+        "text": text,
+    }
+
+
+def build_column_document(
+    table_name: str,
+    column: dict,
+) -> dict:
+
+    column_name = column["name"]
+
+    text = "\n".join([
+        f"Table: {table_name}",
+        f"Column: {column_name}",
+        f"Data type: {column.get('data_type', '')}",
+        f"Description: {column.get('description') or ''}",
+        f"Synonyms: {', '.join(column.get('synonyms') or [])}",
+    ])
+
+    return {
+        "id": f"column:{table_name}.{column_name}",
+        "type": "column",
+        "table_name": table_name,
+        "column_name": column_name,
+        "text": text,
+    }
+
+
+def build_schema_documents(
+    catalog: dict,
+) -> list[dict]:
+
+    documents = []
+
+    for table_name, table in sorted(catalog.items()):
+
+        documents.append(
+            build_table_document(
+                table_name,
+                table,
+            )
+        )
+
+        for column in table["columns"]:
+
+            documents.append(
+                build_column_document(
+                    table_name,
+                    column,
+                )
+            )
+
+    return documents

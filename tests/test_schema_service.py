@@ -20,6 +20,9 @@ from app.services.schema_linking_service import (
     score_schema_item,
     rank_columns,
     lexical_schema_linking,
+    build_table_document,
+    build_column_document,
+    build_schema_documents,
 )
 
 from app.services.exceptions import MCPError
@@ -667,3 +670,150 @@ def test_lexical_schema_linking_preserves_catalog(
     )
 
     assert lexical_catalog == original_catalog
+
+# ==================================================
+# Schema Document Construction tests
+# ==================================================
+
+def test_build_table_document():
+    table = {
+        "description": "Bank customer accounts",
+        "synonyms": ["bank account", "deposit account"],
+        "columns": [
+            {"name": "account_id"},
+            {"name": "balance"},
+        ],
+    }
+
+    result = build_table_document(
+        "accounts",
+        table,
+    )
+
+    assert result["id"] == "table:accounts"
+    assert result["type"] == "table"
+    assert result["table_name"] == "accounts"
+
+    assert "Table: accounts" in result["text"]
+    assert "Bank customer accounts" in result["text"]
+    assert "bank account, deposit account" in result["text"]
+    assert "Columns: account_id, balance" in result["text"]
+
+def test_build_column_document():
+    column = {
+        "name": "outstanding_balance",
+        "data_type": "numeric(18,2)",
+        "description": "Remaining loan principal",
+        "synonyms": ["unpaid loan amount"],
+    }
+
+    result = build_column_document(
+        "loans",
+        column,
+    )
+
+    assert (
+        result["id"]
+        == "column:loans.outstanding_balance"
+    )
+
+    assert result["type"] == "column"
+    assert result["table_name"] == "loans"
+    assert result["column_name"] == "outstanding_balance"
+
+    assert "Table: loans" in result["text"]
+    assert "Column: outstanding_balance" in result["text"]
+    assert "Data type: numeric(18,2)" in result["text"]
+    assert "Remaining loan principal" in result["text"]
+    assert "unpaid loan amount" in result["text"]
+
+def test_build_documents_missing_metadata():
+    table_document = build_table_document(
+        "accounts",
+        {
+            "description": None,
+            "synonyms": None,
+            "columns": [
+                {"name": "account_id"},
+            ],
+        },
+    )
+
+    column_document = build_column_document(
+        "accounts",
+        {
+            "name": "account_id",
+            "description": None,
+            "synonyms": None,
+        },
+    )
+
+    assert table_document["id"] == "table:accounts"
+
+    assert (
+        column_document["id"]
+        == "column:accounts.account_id"
+    )
+
+    assert "Description: None" not in table_document["text"]
+    assert "Description: None" not in column_document["text"]
+
+def test_build_schema_documents_count(
+    lexical_catalog,
+):
+    documents = build_schema_documents(
+        lexical_catalog
+    )
+
+    table_documents = [
+        doc for doc in documents
+        if doc["type"] == "table"
+    ]
+
+    column_documents = [
+        doc for doc in documents
+        if doc["type"] == "column"
+    ]
+
+    expected_tables = len(lexical_catalog)
+
+    expected_columns = sum(
+        len(table["columns"])
+        for table in lexical_catalog.values()
+    )
+
+    assert len(table_documents) == expected_tables
+    assert len(column_documents) == expected_columns
+
+    assert len(documents) == (
+        expected_tables + expected_columns
+    )
+
+def test_build_schema_documents_unique_ids():
+    catalog = {
+        "accounts": {
+            "columns": [
+                {"name": "status"},
+            ],
+        },
+        "loans": {
+            "columns": [
+                {"name": "status"},
+            ],
+        },
+    }
+
+    documents = build_schema_documents(catalog)
+
+    document_ids = [
+        doc["id"]
+        for doc in documents
+    ]
+
+    assert len(document_ids) == len(set(document_ids))
+
+    assert "column:accounts.status" in document_ids
+    assert "column:loans.status" in document_ids
+
+def test_build_schema_documents_empty_catalog():
+    assert build_schema_documents({}) == []
