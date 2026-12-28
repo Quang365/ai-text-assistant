@@ -5,6 +5,7 @@ from openai import AsyncOpenAI
 from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
 
+from mcp_server.tools.schema import search_schema
 from mcp_server.tools.weather import fetch_weather
 from shared.openrouter import call_with_retry, LLMError
 from shared.voyage import (
@@ -121,6 +122,8 @@ async def get_weather(city: str) -> dict:
         city: Name of the city.
     """
     return await fetch_weather(city)
+
+mcp.tool()(search_schema)
 
 if __name__ == "__main__":
     mcp.run(transport="stdio")
