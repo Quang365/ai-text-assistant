@@ -1319,3 +1319,270 @@ async def test_semantic_schema_linking_empty_question(
 
     assert results == []
     mock_generate.assert_not_awaited()
+
+def test_reciprocal_rank_fusion():
+    results = schema_linking.reciprocal_rank_fusion(
+        rankings=[
+            ["loans", "customers", "accounts"],
+            ["loans", "accounts", "branches"],
+        ],
+        k=60,
+    )
+
+    assert [item["item"] for item in results] == [
+        "loans",
+        "accounts",
+        "customers",
+        "branches",
+    ]
+
+    assert results[0]["score"] == pytest.approx(
+        1 / 61 + 1 / 61
+    )
+
+    assert results[1]["score"] == pytest.approx(
+        1 / 63 + 1 / 62
+    )
+
+def test_reciprocal_rank_fusion_empty():
+    results = schema_linking.reciprocal_rank_fusion(
+        rankings=[[], []]
+    )
+
+    assert results == []
+
+def test_reciprocal_rank_fusion_single_ranking():
+    results = schema_linking.reciprocal_rank_fusion(
+        rankings=[
+            [],
+            ["customers", "accounts", "loans"],
+        ]
+    )
+
+    assert [item["item"] for item in results] == [
+        "customers",
+        "accounts",
+        "loans",
+    ]
+
+def test_reciprocal_rank_fusion_duplicate_items():
+    results = schema_linking.reciprocal_rank_fusion(
+        rankings=[
+            ["loans", "loans", "accounts"],
+        ],
+        k=60,
+    )
+
+    assert len(results) == 2
+
+    assert results[0]["item"] == "loans"
+    assert results[0]["score"] == pytest.approx(1 / 61)
+
+    assert results[1]["item"] == "accounts"
+    assert results[1]["score"] == pytest.approx(1 / 62)
+
+@pytest.mark.parametrize("k", [0, -1])
+def test_reciprocal_rank_fusion_invalid_constant(k):
+    with pytest.raises(ValueError, match="positive"):
+        schema_linking.reciprocal_rank_fusion(
+            rankings=[["loans"]],
+            k=k,
+        )
+
+@pytest.mark.parametrize("k", [0, -1])
+def test_reciprocal_rank_fusion_invalid_constant(k):
+    with pytest.raises(ValueError, match="positive"):
+        schema_linking.reciprocal_rank_fusion(
+            rankings=[["loans"]],
+            k=k,
+        )
+
+def test_reciprocal_rank_fusion_tie_breaking():
+    results = schema_linking.reciprocal_rank_fusion(
+        rankings=[
+            ["loans", "accounts"],
+            ["accounts", "loans"],
+        ]
+    )
+
+    assert results[0]["score"] == pytest.approx(
+        results[1]["score"]
+    )
+
+    assert results[0]["item"] == "accounts"
+    assert results[1]["item"] == "loans"
+
+def test_fuse_schema_rankings():
+    lexical_results = [
+        {
+            "table_name": "cards",
+            "score": 5,
+            "matched_columns": [
+                {
+                    "column_name": "card_type",
+                    "score": 1,
+                }
+            ],
+        }
+    ]
+
+    semantic_results = [
+        {
+            "table_name": "cards",
+            "score": 0.42,
+            "matched_columns": [
+                {"column_name": "status", "score": 0.42},
+                {"column_name": "card_id", "score": 0.39},
+                {"column_name": "account_id", "score": 0.37},
+                {"column_name": "card_type", "score": 0.35},
+            ],
+        },
+        {
+            "table_name": "accounts",
+            "score": 0.27,
+            "matched_columns": [
+                {"column_name": "balance", "score": 0.27}
+            ],
+        },
+    ]
+
+    results = schema_linking.fuse_schema_rankings(
+        lexical_results=lexical_results,
+        semantic_results=semantic_results,
+        top_k_tables=2,
+        top_k_columns=3,
+    )
+
+    assert len(results) == 2
+    assert results[0]["table_name"] == "cards"
+
+    assert results[0]["lexical_score"] == 5
+    assert results[0]["semantic_score"] == 0.42
+
+    assert [
+        column["column_name"]
+        for column in results[0]["matched_columns"]
+    ] == [
+        "card_type",
+        "status",
+        "card_id",
+    ]
+
+    assert results[1]["table_name"] == "accounts"
+    assert results[1]["lexical_score"] is None
+
+@pytest.mark.asyncio
+async def test_hybrid_schema_linking(monkeypatch):
+    catalog = {
+        "loans": {
+            "columns": [
+                {"name": "loan_id"},
+                {"name": "outstanding_balance"},
+            ]
+        },
+        "customers": {
+            "columns": [
+                {"name": "customer_id"},
+            ]
+        },
+    }
+
+    vector_index = {
+        "model": schema_linking.EMBEDDING_MODEL
+    }
+
+    mock_lexical = MagicMock(return_value=[
+        {
+            "table_name": "loans",
+            "score": 5,
+            "matched_columns": [
+                {
+                    "column_name": "outstanding_balance",
+                    "score": 3,
+                }
+            ],
+        }
+    ])
+
+    mock_semantic = AsyncMock(return_value=[
+        {
+            "table_name": "loans",
+            "score": 0.55,
+            "matched_columns": [
+                {
+                    "column_name": "outstanding_balance",
+                    "score": 0.55,
+                }
+            ],
+        }
+    ])
+
+    monkeypatch.setattr(
+        schema_linking,
+        "lexical_schema_linking",
+        mock_lexical,
+    )
+
+    monkeypatch.setattr(
+        schema_linking,
+        "semantic_schema_linking",
+        mock_semantic,
+    )
+
+    results = await schema_linking.hybrid_schema_linking(
+        question="What is the unpaid loan amount?",
+        catalog=catalog,
+        vector_index=vector_index,
+        top_k_tables=1,
+        top_k_columns=1,
+    )
+
+    assert len(results) == 1
+    assert results[0]["table_name"] == "loans"
+
+    assert results[0]["score"] == pytest.approx(
+        2 / 61
+    )
+
+    mock_lexical.assert_called_once_with(
+        question="What is the unpaid loan amount?",
+        catalog=catalog,
+        top_k_tables=2,
+        top_k_columns=2,
+    )
+
+    mock_semantic.assert_awaited_once_with(
+        question="What is the unpaid loan amount?",
+        vector_index=vector_index,
+        top_k_tables=2,
+        top_k_columns=2,
+    )
+
+@pytest.mark.asyncio
+async def test_hybrid_schema_linking_empty_question(
+    monkeypatch,
+):
+    mock_semantic = AsyncMock()
+    mock_lexical = MagicMock()
+
+    monkeypatch.setattr(
+        schema_linking,
+        "semantic_schema_linking",
+        mock_semantic,
+    )
+
+    monkeypatch.setattr(
+        schema_linking,
+        "lexical_schema_linking",
+        mock_lexical,
+    )
+
+    results = await schema_linking.hybrid_schema_linking(
+        question="   ",
+        catalog={"loans": {"columns": []}},
+        vector_index={},
+    )
+
+    assert results == []
+    mock_semantic.assert_not_awaited()
+    mock_lexical.assert_not_called()
